@@ -276,7 +276,7 @@
       <div class="bar">
         <button class="primary" id="saveBtn">保存到手柄</button>
         <span class="val" id="saveTo" style="font-size:12px"></span>
-        <span class="unsaved" id="unsaved">有未保存的修改（改动已生效，但拔线后会丢失）</span>
+        <span class="unsaved" id="unsaved">有未保存的修改（已经生效，但拔线后会丢失；会一起保存所有配置）</span>
       </div>
     </div>
     <div class="group">
@@ -503,7 +503,7 @@
       const d = await request(CMD.SAVE);
       dirty = false; $('unsaved').classList.remove('show');
       if (d[5]) { expectReconnect = true; notice('已保存。手柄正在重启并切换输入模式，会自动重新连接……'); return; }
-      notice(profile >= 0 ? '已保存到配置 ' + (profile + 1) + '。' : '已保存到手柄。');
+      notice(profile >= 0 ? '已保存。手柄现在使用配置 ' + (profile + 1) + '。' : '已保存到手柄。');
       setTimeout(() => notice(''), 2000);
     } catch (e) { notice('保存失败：' + e.message, true); }
   };
@@ -568,7 +568,7 @@
 
   function renderProfile() {
     document.querySelectorAll('#profiles button').forEach((b) => b.classList.toggle('active', +b.dataset.p === profile));
-    $('saveTo').textContent = profile >= 0 ? '（保存到配置 ' + (profile + 1) + '）' : '';
+    $('saveTo').textContent = profile >= 0 ? '（保存全部 3 套配置，手柄使用配置 ' + (profile + 1) + '）' : '';
     const x = pins[stick * 2], y = pins[stick * 2 + 1];
     $('pinsHint').textContent = (x === 255 && y === 255) ? '这个摇杆还没有设置引脚（在原来的网页配置 Add-ons → Analog 里设置）。'
       : '引脚：X = GPIO ' + (x === 255 ? '—' : x) + '，Y = GPIO ' + (y === 255 ? '—' : y);
@@ -576,17 +576,6 @@
   document.querySelectorAll('#profiles button').forEach((b) => b.addEventListener('click', async () => {
     const p = +b.dataset.p;
     if (p === profile) return;
-    if (dirty) {
-      const save = confirm('配置 ' + (profile + 1) + ' 有未保存的修改。\n\n确定：先保存到配置 ' + (profile + 1) + '，再切换\n取消：不保存，直接切换');
-      if (save) {
-        const sv = await request(CMD.SAVE);
-        if (sv[5]) {
-          expectReconnect = true; dirty = false; $('unsaved').classList.remove('show');
-          notice('已保存配置 ' + (profile + 1) + '。手柄正在重启切换输入模式，重新连接后再切换配置。');
-          return;
-        }
-      }
-    }
     const d = await request(CMD.PROFILE, [1, p]);
     if (d[2] !== 0) { notice('切换失败。', true); return; }
     profile = d[3];
@@ -595,8 +584,8 @@
     // The switch is kept (and a different input mode applied) when saving
     markDirty();
     fillControls();
-    notice('已切换到配置 ' + (profile + 1) + '，摇杆设置已经生效。点"保存到手柄"才会记住这次切换'
-      + (d[6] ? '，保存时手柄会重启切换输入模式。' : '。'));
+    notice('正在编辑配置 ' + (profile + 1) + '（摇杆已经按这套设置工作，方便试手感）。其他配置没保存的修改也都还在，点"保存到手柄"会一起保存'
+      + (d[6] ? '，并重启切换输入模式。' : '。'));
     setTimeout(() => notice(''), 4000);
   }));
 

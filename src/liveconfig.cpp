@@ -215,6 +215,8 @@ void LiveConfig::handle(const uint8_t* req) {
 			if (req[2] == 1) {
 				// The profile's stick settings apply at once; its input mode and the
 				// profile choice itself are kept only when the page saves
+				// Keep the current profile's unsaved changes (RAM only) before leaving it
+				if (req[3] < LIVECONFIG_PROFILE_COUNT && req[3] != ao.active_profile) storeActiveProfile();
 				if (!loadProfile(req[3])) { reply[2] = STATUS_BAD_ARG; }
 				else if (analog != nullptr) { analog->reloadTuning(); }
 				reply[6] = needsRestart() ? 1 : 0;

@@ -34,9 +34,10 @@
 //   0x07 CALIBRATE   [2] stick, [3] 1 = center now, 2 = start range, 3 = finish range,
 //                    4 = cancel range, 5 = reset to full range (and center now)
 //                    -> [3] stick (status 2 if the range was too small)
-//   0x08 PROFILE     [2] 0 = info, 1 = switch to profile [3] (0..2). The stick
-//                    settings apply at once; the switch (and the profile's input
-//                    mode) is kept when the page saves.
+//   0x08 PROFILE     [2] 0 = info, 1 = switch to profile [3] (0..2). The profile
+//                    left keeps its unsaved changes in RAM; the new one's stick
+//                    settings apply at once. SAVE writes all profiles, the choice
+//                    and the input mode to flash.
 //                    -> [3] active profile, [4] profile count,
 //                       [6] 1 = saving will restart into another input mode
 //
