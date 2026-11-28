@@ -14,6 +14,7 @@
 #include "storagemanager.h"
 #include "system.h"
 #include "addons/analog.h"
+#include "drivermanager.h"
 #include "events/GPRestartEvent.h"
 #include "events/GPStorageSaveEvent.h"
 
@@ -45,6 +46,8 @@
 #define P_DPAD_RELEASE 10
 #define P_DPAD_DIRS    11
 #define P_ROTATION     12
+#define P_KEYS_A       13
+#define P_KEYS_B       14
 
 static inline void put32(uint8_t* p, int32_t v) {
 	p[0] = (uint8_t)(v & 0xFF);
@@ -122,6 +125,7 @@ void LiveConfig::handle(const uint8_t* req) {
 			reply[4] = ADC_COUNT;
 			reply[5] = (analog != nullptr) ? 1 : 0;
 			memcpy(&reply[6], "GP2040LIVE", 10);
+			reply[16] = (uint8_t)DriverManager::getInstance().getInputMode();
 			break;
 		}
 		case CMD_GET_PARAMS: {
@@ -150,13 +154,14 @@ void LiveConfig::handle(const uint8_t* req) {
 			for (int i = 0; i < ADC_COUNT; i++) {
 				AnalogLiveStick live;
 				analog->getLive(i, live);
-				uint8_t* p = &reply[3 + i * 10];
+				uint8_t* p = &reply[3 + i * 11];
 				p[0] = live.present ? 1 : 0;
 				put16(&p[1], toU16(live.raw_x));
 				put16(&p[3], toU16(live.raw_y));
 				put16(&p[5], toU16(live.out_x));
 				put16(&p[7], toU16(live.out_y));
 				p[9] = live.dpad;
+				p[10] = (live.sector < 0) ? 0xFF : (uint8_t)live.sector;
 			}
 			break;
 		}
@@ -203,6 +208,8 @@ bool LiveConfig::getParam(uint8_t stick, uint8_t param, int32_t& value) {
 		case P_DPAD_RELEASE: value = s1 ? o.dpad_release_threshold : o.dpad_release_threshold2; return true;
 		case P_DPAD_DIRS:    value = s1 ? o.dpad_directions : o.dpad_directions2; return true;
 		case P_ROTATION:     value = s1 ? o.rotation : o.rotation2; return true;
+		case P_KEYS_A:       value = (int32_t)(s1 ? o.stick_keys_a : o.stick_keys_a2); return true;
+		case P_KEYS_B:       value = (int32_t)(s1 ? o.stick_keys_b : o.stick_keys_b2); return true;
 		default: return false;
 	}
 }
@@ -259,6 +266,12 @@ bool LiveConfig::setParam(uint8_t stick, uint8_t param, int32_t v) {
 		case P_ROTATION:
 			if (v < -450 || v > 450) return false;
 			if (s1) SET_OPT(rotation, v); else SET_OPT(rotation2, v);
+			return true;
+		case P_KEYS_A:
+			if (s1) SET_OPT(stick_keys_a, (uint32_t)v); else SET_OPT(stick_keys_a2, (uint32_t)v);
+			return true;
+		case P_KEYS_B:
+			if (s1) SET_OPT(stick_keys_b, (uint32_t)v); else SET_OPT(stick_keys_b2, (uint32_t)v);
 			return true;
 		default:
 			return false;

@@ -479,6 +479,14 @@ message AnalogOptions
     optional uint32 dpad_release_threshold2 = 41;
     optional uint32 dpad_directions2 = 42;
     optional int32 rotation2 = 43;
+
+    // Keyboard keys for the stick's 8 directions, one HID key code per byte.
+    // keys_a: right, down-right, down, down-left; keys_b: left, up-left, up, up-right.
+    // A diagonal set to 0 presses its two neighbours.
+    optional uint32 stick_keys_a = 44;
+    optional uint32 stick_keys_b = 45;
+    optional uint32 stick_keys_a2 = 46;
+    optional uint32 stick_keys_b2 = 47;
 }
 
 message TurboToggleSlot

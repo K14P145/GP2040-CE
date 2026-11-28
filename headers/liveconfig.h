@@ -21,14 +21,14 @@
 //
 // Commands:
 //   0x01 HELLO       -> [3] protocol, [4] stick count, [5] analog add-on loaded,
-//                       [6..] "GP2040LIVE"
+//                       [6..15] "GP2040LIVE", [16] input mode (3 = Keyboard)
 //   0x02 GET_PARAMS  [2] stick -> [3] stick, [4..] int32 per parameter 1..N
 //   0x03 SET_PARAM   [2] stick, [3] parameter, [4..7] int32 value
 //                    -> same data as GET_PARAMS, after the change
 //   0x04 SAVE        -> writes the settings to flash
-//   0x05 GET_LIVE    -> per stick, 10 bytes from [3]: present, raw x, raw y,
+//   0x05 GET_LIVE    -> per stick, 11 bytes from [3]: present, raw x, raw y,
 //                       output x, output y (uint16, 0..65535, 32768 = center),
-//                       D-pad mask
+//                       D-pad mask, direction (0..7 clockwise from right, 0xFF none)
 //   0x06 REBOOT      [2] 1 = web config, 2 = BOOTSEL (firmware update), 3 = controller
 //
 // Parameters (per stick):
@@ -40,9 +40,11 @@
 //   9 D-pad press %        10 D-pad release %
 //   11 D-pad directions (4 or 8)
 //   12 rotation, tenths of a degree (-450..450, + = clockwise)
+//   13 keys A (HID codes, a byte each: right, down-right, down, down-left)
+//   14 keys B (HID codes, a byte each: left, up-left, up, up-right)
 
-#define LIVECONFIG_PROTOCOL_VERSION 1
-#define LIVECONFIG_PARAM_COUNT      12
+#define LIVECONFIG_PROTOCOL_VERSION 2
+#define LIVECONFIG_PARAM_COUNT      14
 
 // XInput mode: OFF, ON or AUTO (AUTO = PC only; consoles keep the stock identity)
 #ifndef LIVECONFIG_XINPUT_SETTING

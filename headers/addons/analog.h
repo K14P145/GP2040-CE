@@ -124,6 +124,15 @@
 #ifndef ANALOG_ROTATION
 #define ANALOG_ROTATION 0
 #endif
+// Keyboard keys for the 8 directions in Keyboard input mode (HID key codes,
+// one per byte). A: right, down-right, down, down-left. B: left, up-left, up,
+// up-right. Defaults: D, -, S, - / A, -, W, - (diagonals press both neighbours).
+#ifndef ANALOG_STICK_KEYS_A
+#define ANALOG_STICK_KEYS_A 0x00160007
+#endif
+#ifndef ANALOG_STICK_KEYS_B
+#define ANALOG_STICK_KEYS_B 0x001A0004
+#endif
 
 #define ADC_COUNT 2
 
@@ -164,6 +173,8 @@ typedef struct
     float dpad_press;        // 0.0 - 1.0 of travel
     float dpad_release;      // 0.0 - 1.0 of travel
     uint8_t dpad_directions; // 4 or 8
+    int8_t sector;           // direction pressed: 0 right .. 7 up-right (clockwise), -1 none
+    uint8_t keys[8];         // keyboard key per direction (Keyboard input mode)
     // Rotation
     float rotation_cos;
     float rotation_sin;
@@ -180,6 +191,7 @@ struct AnalogLiveStick {
     float raw_x, raw_y;   // 0.0 - 1.0, 0.5 = center
     float out_x, out_y;   // 0.0 - 1.0, 0.5 = center
     uint8_t dpad;         // D-pad mask in D-pad mode
+    int8_t sector;        // direction pressed, 0..7 clockwise from right, -1 none
 };
 
 class AnalogInput : public GPAddon {
@@ -200,8 +212,12 @@ public:
     // from storage without touching pins or calibration. Core 0.
     void reloadTuning();
     void getLive(int stick_num, AnalogLiveStick& out) const;
+    // Keyboard input mode: key codes the sticks in D-pad mode press now.
+    // Returns how many were written to codes (at most max).
+    uint8_t getStickKeys(uint8_t* codes, uint8_t max) const;
 private:
     static AnalogInput* active;
+    bool keyboard_mode = false;  // Keyboard input mode: sticks send their own keys
     void loadTuning(int stick_num);
     struct AxisSample {
         uint8_t stick;

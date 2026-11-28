@@ -5,6 +5,7 @@
 
 #include "eventmanager.h"
 #include "usbfunctionmanager.h"
+#include "addons/analog.h"
 
 void KeyboardDriver::initialize() {
 	keyboardReport = {
@@ -79,6 +80,15 @@ bool KeyboardDriver::process(Gamepad * gamepad) {
 	if(gamepad->pressedE10()) 	{ pressKey(keyboardMapping.keyButtonE10); }
 	if(gamepad->pressedE11()) 	{ pressKey(keyboardMapping.keyButtonE11); }
 	if(gamepad->pressedE12()) 	{ pressKey(keyboardMapping.keyButtonE12); }
+
+	// Analog sticks in D-pad mode send their own direction keys
+	if (const AnalogInput* analog = AnalogInput::getActive()) {
+		uint8_t codes[4];
+		const uint8_t count = analog->getStickKeys(codes, sizeof(codes));
+		for (uint8_t i = 0; i < count; i++) {
+			pressKey(codes[i]);
+		}
+	}
 
     if( volumeChange > 0 ) {
         pressKey(KEYBOARD_MULTIMEDIA_VOLUME_UP);

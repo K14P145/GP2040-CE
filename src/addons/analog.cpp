@@ -84,6 +84,13 @@ void AnalogInput::loadTuning(int i) {
     s.dpad_directions = ((first ? o.dpad_directions : o.dpad_directions2) == 4) ? 4 : 8;
     if (s.analog_dpad != DpadMode::DPAD_MODE_DIGITAL) {
         s.dpad_state = 0;
+        s.sector = -1;
+    }
+    const uint32_t ka = first ? o.stick_keys_a : o.stick_keys_a2;
+    const uint32_t kb = first ? o.stick_keys_b : o.stick_keys_b2;
+    for (int k = 0; k < 4; k++) {
+        s.keys[k] = (uint8_t)((ka >> (8 * k)) & 0xFF);
+        s.keys[k + 4] = (uint8_t)((kb >> (8 * k)) & 0xFF);
     }
 
     // Rotation, tenths of a degree
@@ -111,6 +118,33 @@ void AnalogInput::getLive(int stick_num, AnalogLiveStick& out) const {
     out.out_x = s.out_x;
     out.out_y = s.out_y;
     out.dpad = s.dpad_state;
+    out.sector = s.sector;
+}
+
+uint8_t AnalogInput::getStickKeys(uint8_t* codes, uint8_t max) const {
+    uint8_t n = 0;
+    if (!keyboard_mode) {
+        return 0;
+    }
+    for (int i = 0; i < ADC_COUNT; i++) {
+        const adc_instance& s = adc_pairs[i];
+        if (s.analog_dpad != DpadMode::DPAD_MODE_DIGITAL || s.sector < 0) {
+            continue;
+        }
+        const int sec = s.sector;
+        uint8_t k[2] = { s.keys[sec], 0 };
+        if ((sec & 1) && k[0] == 0) {
+            // Empty diagonal: press both neighbours
+            k[0] = s.keys[sec - 1];
+            k[1] = s.keys[(sec + 1) & 7];
+        }
+        for (uint8_t code : k) {
+            if (code != 0 && n < max) {
+                codes[n++] = code;
+            }
+        }
+    }
+    return n;
 }
 
 void AnalogInput::setup() {
@@ -161,6 +195,7 @@ void AnalogInput::setup() {
         adc_pairs[i].y_ema = ANALOG_CENTER;
         adc_pairs[i].ema_option = false;
         adc_pairs[i].dpad_state = 0;
+        adc_pairs[i].sector = -1;
         adc_pairs[i].raw_x = adc_pairs[i].raw_y = ANALOG_CENTER;
         adc_pairs[i].out_x = adc_pairs[i].out_y = ANALOG_CENTER;
         loadTuning(i);
@@ -210,7 +245,11 @@ void __force_inline AnalogInput::processStick(
     // D-pad / keyboard mode: turn the stick direction into D-pad presses.
     if (stick.analog_dpad == DpadMode::DPAD_MODE_DIGITAL) {
         stick.dpad_state = stickToDpad(stick);
-        gamepad->state.dpad |= stick.dpad_state;
+        // In Keyboard input mode the stick sends its own keys (getStickKeys);
+        // elsewhere it drives the D-pad
+        if (!keyboard_mode) {
+            gamepad->state.dpad |= stick.dpad_state;
+        }
         return;
     }
 
@@ -243,6 +282,8 @@ void __not_in_flash_func(AnalogInput::process)() {
     }
 
     Gamepad *gamepad = Storage::getInstance().GetGamepad();
+    // The input mode is set after the add-ons load, so it is read here
+    keyboard_mode = (DriverManager::getInstance().getInputMode() == INPUT_MODE_KEYBOARD);
     if (DriverManager::getInstance().getDriver() != nullptr) {
         joystickMid = DriverManager::getInstance().getDriver()->GetJoystickMidValue();
         joystickMax = joystickMid * 2; // 0x8000 mid must be 0x10000 max, but we reduce by 1 if we're maxed out
@@ -342,6 +383,7 @@ uint8_t __not_in_flash_func(AnalogInput::stickToDpad)(adc_instance & adc_inst) {
 
     const float threshold = adc_inst.dpad_state ? adc_inst.dpad_release : adc_inst.dpad_press;
     if (travel < threshold) {
+        adc_inst.sector = -1;
         return 0;
     }
 
@@ -365,8 +407,10 @@ uint8_t __not_in_flash_func(AnalogInput::stickToDpad)(adc_instance & adc_inst) {
 
     if (adc_inst.dpad_directions == 4) {
         int sector = (int)((angle + 45.0f) / 90.0f) % 4;
+        adc_inst.sector = (int8_t)(sector * 2);
         return dirs4[sector];
     }
     int sector = (int)((angle + 22.5f) / 45.0f) % 8;
+    adc_inst.sector = (int8_t)sector;
     return dirs8[sector];
 }

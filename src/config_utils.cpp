@@ -990,6 +990,10 @@ void ConfigUtils::initUnsetPropertiesWithDefaults(Config& config)
     INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, dpad_release_threshold2, ANALOG_DPAD_RELEASE_THRESHOLD);
     INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, dpad_directions2, ANALOG_DPAD_DIRECTIONS);
     INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, rotation2, ANALOG_ROTATION);
+    INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, stick_keys_a, ANALOG_STICK_KEYS_A);
+    INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, stick_keys_b, ANALOG_STICK_KEYS_B);
+    INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, stick_keys_a2, ANALOG_STICK_KEYS_A);
+    INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, stick_keys_b2, ANALOG_STICK_KEYS_B);
 
     // addonOptions.turboOptions
     INIT_UNSET_PROPERTY(config.addonOptions.turboOptions, enabled, !!TURBO_ENABLED);

@@ -65,6 +65,26 @@
   .tabs { display: flex; gap: 6px; margin-bottom: 14px; }
   .tabs button.active { background: var(--accent-soft); border-color: var(--accent); }
   .disabled-area { opacity: .45; pointer-events: none; }
+  .pressing { text-align: center; margin-top: 12px; font-size: 14px; color: var(--muted); min-height: 22px; }
+  .pressing b { color: var(--ink); }
+  .bind { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-width: 330px; margin: 8px auto 4px; }
+  .bind .cell { position: relative; border: 1px solid var(--line); border-radius: 10px; height: 64px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer;
+    user-select: none; transition: background .05s, border-color .1s; }
+  .bind .cell:hover { border-color: var(--accent); }
+  .bind .cell .arrow { font-size: 12px; color: var(--muted); }
+  .bind .cell .k { font-weight: 700; font-size: 17px; }
+  .bind .cell .k.auto { font-weight: 500; font-size: 13px; color: var(--muted); }
+  .bind .cell.live { background: var(--accent); border-color: var(--accent); }
+  .bind .cell.live .k, .bind .cell.live .arrow { color: #fff; }
+  .bind .cell.wait { border: 2px dashed var(--accent); }
+  .bind .cell.center { cursor: default; border-style: dashed; color: var(--muted); font-size: 12px; }
+  .bind .cell.off { visibility: hidden; }
+  .bind .clear { position: absolute; top: 2px; right: 6px; font-size: 13px; color: var(--muted); display: none; }
+  .bind .cell:hover .clear.has { display: block; }
+  details.adv { border-top: 1px solid var(--line); padding-top: 12px; margin-bottom: 18px; }
+  details.adv summary { cursor: pointer; font-size: 13px; text-transform: uppercase; letter-spacing: .04em;
+    color: var(--muted); margin-bottom: 8px; }
 </style>
 </head>
 <body>
@@ -89,12 +109,7 @@
       <span style="--c: #c27c0e">内/外死区</span>
       <span style="--c: #1f9d55">按下/松开阈值</span>
     </div>
-    <div class="keys" id="keys">
-      <div class="key up" data-m="1">↑</div>
-      <div class="key left" data-m="4">←</div>
-      <div class="key down" data-m="2">↓</div>
-      <div class="key right" data-m="8">→</div>
-    </div>
+    <div class="pressing" id="pressing"></div>
   </section>
 
   <section class="card">
@@ -104,7 +119,7 @@
         <select id="p1" data-param="1">
           <option value="1">左摇杆</option>
           <option value="2">右摇杆</option>
-          <option value="0">十字键 / 键盘（WASD）</option>
+          <option value="0">十字键 / 键盘</option>
         </select></div>
       <div class="row"><label for="p2">反转</label>
         <select id="p2" data-param="2">
@@ -129,13 +144,15 @@
         <span class="val" id="v4"></span></div>
       <div class="row"><label for="p5">强制圆形</label>
         <input type="checkbox" id="p5" data-param="5"><span></span></div>
-      <div class="row"><label for="p6">误差率</label>
-        <input type="range" id="p6" data-param="6" min="500" max="1000" step="5">
-        <span class="val" id="v6"></span></div>
     </div>
 
     <div class="group" id="dpadGroup">
       <h3>十字键 / 键盘模式</h3>
+      <div class="row"><label for="p11">方向数</label>
+        <select id="p11" data-param="11">
+          <option value="8">8 方向</option>
+          <option value="4">4 方向（只有上下左右，更容易按准）</option>
+        </select></div>
       <div class="row"><label for="p9">按下阈值</label>
         <input type="range" id="p9" data-param="9" min="5" max="100" step="1">
         <span class="val" id="v9"></span></div>
@@ -143,21 +160,35 @@
         <input type="range" id="p10" data-param="10" min="1" max="100" step="1">
         <span class="val" id="v10"></span></div>
       <div class="hint">松开阈值比按下阈值小一点，可以防止在临界点来回闪。</div>
-      <div class="row"><label for="p11">方向数</label>
-        <select id="p11" data-param="11">
-          <option value="8">8 方向（可以斜着按两个键）</option>
-          <option value="4">4 方向</option>
-        </select></div>
+      <div style="margin-top:10px;font-size:14px">键位 <span class="val" style="font-size:12px">点格子，再按键盘上的键。Esc 取消。</span></div>
+      <div class="bind" id="bind">
+        <div class="cell" data-dir="5"><span class="clear">×</span><span class="arrow">↖ 左上</span><span class="k"></span></div>
+        <div class="cell" data-dir="6"><span class="clear">×</span><span class="arrow">↑ 上</span><span class="k"></span></div>
+        <div class="cell" data-dir="7"><span class="clear">×</span><span class="arrow">↗ 右上</span><span class="k"></span></div>
+        <div class="cell" data-dir="4"><span class="clear">×</span><span class="arrow">← 左</span><span class="k"></span></div>
+        <div class="cell center">摇杆</div>
+        <div class="cell" data-dir="0"><span class="clear">×</span><span class="arrow">→ 右</span><span class="k"></span></div>
+        <div class="cell" data-dir="3"><span class="clear">×</span><span class="arrow">↙ 左下</span><span class="k"></span></div>
+        <div class="cell" data-dir="2"><span class="clear">×</span><span class="arrow">↓ 下</span><span class="k"></span></div>
+        <div class="cell" data-dir="1"><span class="clear">×</span><span class="arrow">↘ 右下</span><span class="k"></span></div>
+      </div>
+      <div class="hint" style="margin-left:0">斜方向留空 = 同时按相邻的两个键（比如右上 = W+D）。键位只在<b>键盘模式</b>下生效；其他模式下摇杆当十字键用。</div>
+      <div class="hint" id="modeHint" style="margin-left:0;color:var(--warn)"></div>
     </div>
 
-    <div class="group">
-      <h3>平滑</h3>
+    <details class="adv">
+      <summary>高级设置</summary>
+      <div class="row"><label for="p6">误差率</label>
+        <input type="range" id="p6" data-param="6" min="500" max="1000" step="5">
+        <span class="val" id="v6"></span></div>
+      <div class="hint">摇杆推到边上输出不满，或者斜推和正推不一样时微调。一般保持 100%。</div>
       <div class="row"><label for="p7">开启平滑</label>
         <input type="checkbox" id="p7" data-param="7"><span></span></div>
       <div class="row"><label for="p8">平滑强度</label>
         <input type="range" id="p8" data-param="8" min="10" max="1000" step="10">
         <span class="val" id="v8"></span></div>
-    </div>
+      <div class="hint">让输出更稳，但会增加一点点延迟。</div>
+    </details>
 
     <div class="group">
       <div class="bar">
@@ -171,7 +202,6 @@
         <button id="webcfgBtn">重启进入网页配置</button>
         <button id="bootselBtn">进入固件升级模式</button>
       </div>
-      <div class="hint" style="margin-left:0;margin-top:8px">键位（W/A/S/D 换成别的键）在原来的网页配置 → Settings → Keyboard Mapping 里设置。</div>
     </div>
   </section>
 </main>
@@ -180,7 +210,8 @@
 (() => {
   const USAGE_PAGE = 0xFF4A;
   const CMD = { HELLO: 1, GET_PARAMS: 2, SET_PARAM: 3, SAVE: 4, GET_LIVE: 5, REBOOT: 6 };
-  const PARAM_COUNT = 12;
+  const PARAM_COUNT = 14;
+  let inputMode = -1;
   const $ = (id) => document.getElementById(id);
 
   let device = null, seq = 0, inflight = null, queue = [], stick = 0, stickCount = 2;
@@ -257,6 +288,7 @@
     device.addEventListener('inputreport', onReport);
     const hello = await request(CMD.HELLO);
     stickCount = hello[4] || 2;
+    inputMode = hello[3] >= 2 ? hello[16] : -1;
     if (!hello[5]) notice('已连接，但手柄上没有开启模拟摇杆插件（Add-ons → Analog）。请先在网页配置里开启。', true);
     else notice('');
     for (let s = 0; s < stickCount; s++) readParams(await request(CMD.GET_PARAMS, [s]));
@@ -301,6 +333,7 @@
       const label = $('v' + id); if (label && fmt[id]) label.textContent = fmt[id](v);
     });
     $('dpadGroup').style.opacity = (p[1] === 0) ? 1 : .5;
+    renderBind();
     document.querySelectorAll('#tabs button').forEach((b) => {
       b.classList.toggle('active', +b.dataset.stick === stick);
       b.disabled = +b.dataset.stick >= stickCount;
@@ -369,6 +402,98 @@
 
   document.querySelectorAll('#tabs button').forEach((b) => b.onclick = () => { stick = +b.dataset.stick; fillControls(); });
 
+  // ---- key binding ----
+  const HID = {};
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').forEach((c, i) => HID['Key' + c] = 0x04 + i);
+  '1234567890'.split('').forEach((c, i) => HID['Digit' + c] = 0x1E + i);
+  Object.assign(HID, { Enter: 0x28, Backspace: 0x2A, Tab: 0x2B, Space: 0x2C, Minus: 0x2D, Equal: 0x2E,
+    BracketLeft: 0x2F, BracketRight: 0x30, Backslash: 0x31, Semicolon: 0x33, Quote: 0x34, Backquote: 0x35,
+    Comma: 0x36, Period: 0x37, Slash: 0x38, CapsLock: 0x39, Insert: 0x49, Home: 0x4A, PageUp: 0x4B,
+    Delete: 0x4C, End: 0x4D, PageDown: 0x4E, ArrowRight: 0x4F, ArrowLeft: 0x50, ArrowDown: 0x51, ArrowUp: 0x52,
+    NumpadDivide: 0x54, NumpadMultiply: 0x55, NumpadSubtract: 0x56, NumpadAdd: 0x57, NumpadEnter: 0x58,
+    NumpadDecimal: 0x63, ControlLeft: 0xE0, ShiftLeft: 0xE1, AltLeft: 0xE2, ControlRight: 0xE4,
+    ShiftRight: 0xE5, AltRight: 0xE6 });
+  for (let i = 1; i <= 12; i++) HID['F' + i] = 0x39 + i;
+  for (let i = 1; i <= 9; i++) HID['Numpad' + i] = 0x58 + i;
+  HID.Numpad0 = 0x62;
+  const NAMES = {};
+  for (const [code, id] of Object.entries(HID)) {
+    NAMES[id] = code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Arrow(.*)/, (m, d) => ({Up:'↑',Down:'↓',Left:'←',Right:'→'})[d])
+      .replace('Numpad', '小键盘').replace('Left', '左').replace('Right', '右').replace('Control', 'Ctrl')
+      .replace('Space', '空格').replace('Enter', '回车');
+  }
+  const keyName = (id) => NAMES[id] || ('0x' + id.toString(16));
+
+  function getKeys() {
+    const p = params[stick] || [], a = p[13] >>> 0, b = p[14] >>> 0, k = [];
+    for (let i = 0; i < 4; i++) { k[i] = (a >>> (8 * i)) & 0xFF; k[i + 4] = (b >>> (8 * i)) & 0xFF; }
+    return k;
+  }
+  function setKeys(k) {
+    let a = 0, b = 0;
+    for (let i = 0; i < 4; i++) { a |= (k[i] & 0xFF) << (8 * i); b |= (k[i + 4] & 0xFF) << (8 * i); }
+    wanted[stick + ':13'] = a | 0; sendParam(stick, 13);
+    wanted[stick + ':14'] = b | 0; sendParam(stick, 14);
+    params[stick][13] = a | 0; params[stick][14] = b | 0;
+    renderBind();
+  }
+  function effective(k, dir) {
+    if (k[dir]) return [k[dir]];
+    if (dir & 1) return [k[dir - 1], k[(dir + 1) & 7]].filter(Boolean);
+    return [];
+  }
+
+  let waiting = -1;
+  function renderBind() {
+    const k = getKeys(), four = (params[stick] || [])[11] === 4;
+    document.querySelectorAll('#bind .cell[data-dir]').forEach((cell) => {
+      const dir = +cell.dataset.dir, el = cell.querySelector('.k'), clr = cell.querySelector('.clear');
+      cell.classList.toggle('off', four && (dir & 1) === 1);
+      cell.classList.toggle('wait', waiting === dir);
+      if (waiting === dir) { el.textContent = '按一个键…'; el.className = 'k auto'; clr.classList.remove('has'); return; }
+      if (k[dir]) { el.textContent = keyName(k[dir]); el.className = 'k'; clr.classList.add('has'); }
+      else {
+        const e = effective(k, dir);
+        el.textContent = (dir & 1) && e.length ? e.map(keyName).join('+') : '（空）';
+        el.className = 'k auto'; clr.classList.remove('has');
+      }
+    });
+    const h = $('modeHint');
+    h.textContent = (inputMode >= 0 && inputMode !== 3)
+      ? '提示：手柄现在不是键盘模式，所以这些键位暂时不起作用（摇杆在当十字键用）。' : '';
+  }
+
+  document.querySelectorAll('#bind .cell[data-dir]').forEach((cell) => {
+    cell.addEventListener('click', (e) => {
+      const dir = +cell.dataset.dir;
+      if (e.target.classList.contains('clear')) {
+        const k = getKeys(); k[dir] = 0; setKeys(k); return;
+      }
+      waiting = (waiting === dir) ? -1 : dir;
+      renderBind();
+    });
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (waiting < 0) return;
+    e.preventDefault();
+    if (e.code === 'Escape') { waiting = -1; renderBind(); return; }
+    const id = HID[e.code];
+    if (!id) { notice('这个键暂时不支持，换一个试试。', true); setTimeout(() => notice(''), 2000); return; }
+    const k = getKeys(); k[waiting] = id; waiting = -1; setKeys(k);
+  });
+
+  function drawBindLive(l) {
+    const sec = (l && l.present) ? l.sector : -1;
+    document.querySelectorAll('#bind .cell[data-dir]').forEach((cell) => {
+      cell.classList.toggle('live', +cell.dataset.dir === sec);
+    });
+    const pr = $('pressing');
+    if (sec < 0 || (params[stick] || [])[1] !== 0) { pr.innerHTML = ''; return; }
+    const keys = effective(getKeys(), sec);
+    pr.innerHTML = keys.length ? '正在按：<b>' + keys.map(keyName).join(' + ') + '</b>' : '正在按：（这个方向没有设键）';
+  }
+
   // ---- live view ----
   async function loop() {
     while (device) {
@@ -376,9 +501,10 @@
         try {
           const d = await request(CMD.GET_LIVE);
           if (d[2] === 0) for (let s = 0; s < 2; s++) {
-            const o = 3 + s * 10;
+            const o = 3 + s * 11;
             live[s] = { present: !!d[o], rx: u16(d, o+1) / 65535, ry: u16(d, o+3) / 65535,
-              ox: u16(d, o+5) / 65535, oy: u16(d, o+7) / 65535, dpad: d[o+9] };
+              ox: u16(d, o+5) / 65535, oy: u16(d, o+7) / 65535, dpad: d[o+9],
+              sector: d[o+10] === 0xFF ? -1 : d[o+10] };
           }
         } catch (e) { /* ignore a missed frame */ }
       }
@@ -418,9 +544,7 @@
       ctx.fillStyle = css('--muted'); ctx.font = '28px sans-serif'; ctx.textAlign = 'center';
       ctx.fillText('这个摇杆没有设置引脚', c, c);
     }
-    document.querySelectorAll('#keys .key').forEach((k) => {
-      k.classList.toggle('on', !!(l && (l.dpad & +k.dataset.m)));
-    });
+    drawBindLive(l);
     function ring(r) { if (r <= 0) return; ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2); ctx.stroke(); }
     function dot(x, y, r, color) { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }
   }
