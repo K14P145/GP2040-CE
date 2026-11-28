@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>摇杆实时调参 · Live Tuning</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --ink: #1d2330; --muted: #6b7385; --line: #e3e6ec;
+    --accent: #2f6fed; --accent-soft: #e6eefe; --ok: #1f9d55; --warn: #c27c0e; --bad: #d14343;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14171d; --card: #1c2028; --ink: #e8ebf1; --muted: #9aa3b5; --line: #2c323d;
+      --accent: #6c9bff; --accent-soft: #23304d; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: center; gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--line);
+    background: var(--card); position: sticky; top: 0; z-index: 2; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; margin-right: auto; }
+  header h1 small { color: var(--muted); font-weight: normal; font-size: 13px; margin-left: 6px; }
+  .status { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--bad); display: inline-block; }
+  .dot.on { background: var(--ok); }
+  button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--ink);
+    padding: 7px 14px; border-radius: 8px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .45; cursor: default; }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px 24px 60px; display: grid;
+    grid-template-columns: minmax(300px, 420px) 1fr; gap: 20px; }
+  @media (max-width: 820px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  .card h2 { font-size: 15px; margin: 0 0 12px; }
+  canvas { width: 100%; aspect-ratio: 1; display: block; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 10px; }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+    margin-right: 5px; vertical-align: -1px; background: var(--c); }
+  .keys { display: grid; grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(2, 44px); gap: 6px;
+    justify-content: center; margin-top: 14px; }
+  .key { border: 1px solid var(--line); border-radius: 8px; display: grid; place-items: center; font-weight: 600;
+    color: var(--muted); transition: background .05s; }
+  .key.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .key.up { grid-column: 2; grid-row: 1; } .key.left { grid-column: 1; grid-row: 2; }
+  .key.down { grid-column: 2; grid-row: 2; } .key.right { grid-column: 3; grid-row: 2; }
+  .group { margin-bottom: 18px; }
+  .group:last-child { margin-bottom: 0; }
+  .group h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; }
+  .row { display: grid; grid-template-columns: 130px 1fr 96px; align-items: center; gap: 10px; padding: 6px 0; }
+  .row label { font-size: 14px; }
+  .row .val { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+  .row select, .swrow select { font: inherit; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--card); color: var(--ink); grid-column: 2 / 4; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
+  .hint { font-size: 12px; color: var(--muted); margin: -2px 0 6px 140px; }
+  .num { display: flex; align-items: center; gap: 3px; font-size: 13px; color: var(--muted); justify-content: flex-end; }
+  .num input { width: 66px; font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line);
+    border-radius: 6px; padding: 3px 6px; text-align: right; }
+  .num input:focus { outline: none; border-color: var(--accent); }
+  .swrow { display: flex; gap: 8px; align-items: center; grid-column: 2 / 4; }
+  .swrow select { flex: 1; }
+  .swkey { min-width: 120px; height: 40px; flex-direction: row; gap: 8px; }
+  .swlive { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); color: var(--muted); }
+  .swlive.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .unsaved { color: var(--warn); font-size: 13px; display: none; }
+  .unsaved.show { display: inline; }
+  .notice { max-width: 1100px; margin: 16px auto 0; padding: 12px 16px; border-radius: 10px;
+    background: var(--accent-soft); font-size: 14px; display: none; }
+  .notice.show { display: block; }
+  .notice.bad { background: #fde8e8; color: #8a1f1f; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 14px; }
+  .tabs button.active { background: var(--accent-soft); border-color: var(--accent); }
+  .disabled-area { opacity: .45; pointer-events: none; }
+  .cal { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
+  .cal h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; }
+  .pressing { text-align: center; margin-top: 12px; font-size: 14px; color: var(--muted); min-height: 22px; }
+  .pressing b { color: var(--ink); }
+  .bind { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-width: 330px; margin: 8px auto 4px; }
+  .bind .cell { position: relative; border: 1px solid var(--line); border-radius: 10px; height: 64px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer;
+    user-select: none; transition: background .05s, border-color .1s; }
+  .bind .cell:hover { border-color: var(--accent); }
+  .bind .cell .arrow { font-size: 12px; color: var(--muted); }
+  .bind .cell .k { font-weight: 700; font-size: 17px; }
+  .bind .cell .k.auto { font-weight: 500; font-size: 13px; color: var(--muted); }
+  .bind .cell.live { background: var(--accent); border-color: var(--accent); }
+  .bind .cell.live .k, .bind .cell.live .arrow { color: #fff; }
+  .bind .cell.wait { border: 2px dashed var(--accent); }
+  .bind .cell.center { cursor: default; border-style: dashed; color: var(--muted); font-size: 12px; }
+  .bind .cell.off { visibility: hidden; }
+  .bind .clear { position: absolute; top: 3px; right: 4px; font-size: 13px; line-height: 1; padding: 2px 6px;
+    border-radius: 5px; border: 1px solid var(--line); background: var(--card); color: var(--muted); display: none; }
+  .bind .clear:hover { border-color: var(--accent); color: var(--accent); }
+  .bind .clear.has { display: block; }
+  .bind .cell.ro { cursor: default; border-style: dashed; }
+  .bind .cell.ro:hover { border-color: var(--line); }
+  details.adv { border-top: 1px solid var(--line); padding-top: 12px; margin-bottom: 18px; }
+  details.adv summary { cursor: pointer; font-size: 13px; text-transform: uppercase; letter-spacing: .04em;
+    color: var(--muted); margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>摇杆实时调参<small>Live Tuning · GP2040-CE</small></h1>
+  <span class="status"><span class="dot" id="dot"></span><span id="statusText">未连接</span></span>
+  <button class="primary" id="connectBtn">连接手柄</button>
+</header>
+
+<div class="notice" id="notice"></div>
+
+<main id="app" class="disabled-area">
+  <section class="card">
+    <div class="tabs" id="tabs">
+      <button data-stick="0" class="active">摇杆 1</button>
+      <button data-stick="1">摇杆 2</button>
+    </div>
+    <canvas id="view" width="800" height="800"></canvas>
+    <div class="legend">
+      <span style="--c: #9aa3b5">原始位置</span>
+      <span style="--c: var(--accent)">输出位置</span>
+      <span style="--c: #c27c0e">内/外死区</span>
+      <span style="--c: #1f9d55">按下/松开阈值</span>
+    </div>
+    <div class="pressing" id="pressing"></div>
+    <div class="cal">
+      <h3>校准</h3>
+      <div class="bar" id="calIdle">
+        <button id="calCenter">校准中心</button>
+        <button id="calRange">校准范围</button>
+        <button id="calReset">恢复默认</button>
+      </div>
+      <div class="bar" id="calBusy" style="display:none">
+        <button class="primary" id="calDone">完成</button>
+        <button id="calCancel">取消</button>
+      </div>
+      <div class="hint" style="margin:8px 0 0" id="calHint">校准中心：松开摇杆，点"校准中心"。校准范围：点开始后把摇杆推到底沿边缘慢慢转 2～3 圈，再点"完成"。校准完记得点"保存到手柄"。</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="group">
+      <h3>输出</h3>
+      <div class="row"><label for="p1">模式</label>
+        <select id="p1" data-param="1">
+          <option value="1">左摇杆</option>
+          <option value="2">右摇杆</option>
+          <option value="0">十字键 / 键盘</option>
+        </select></div>
+      <div class="row"><label for="p2">反转</label>
+        <select id="p2" data-param="2">
+          <option value="0">不反转</option>
+          <option value="1">X 轴</option>
+          <option value="2">Y 轴</option>
+          <option value="3">X + Y</option>
+        </select></div>
+      <div class="row"><label for="p12">旋转角度</label>
+        <input type="range" id="p12" data-param="12" min="-450" max="450" step="5">
+        <span class="num"><input type="number" id="n12" data-for="12" data-scale="10" step="0.1">°</span></div>
+      <div class="hint">正数 = 顺时针。用来校正装歪了的摇杆。</div>
+    </div>
+
+    <div class="group">
+      <h3>死区</h3>
+      <div class="row"><label for="p3">内部死区</label>
+        <input type="range" id="p3" data-param="3" min="0" max="50" step="1">
+        <span class="num"><input type="number" id="n3" data-for="3" data-scale="1" step="1">%</span></div>
+      <div class="row"><label for="p4">外部死区</label>
+        <input type="range" id="p4" data-param="4" min="50" max="100" step="1">
+        <span class="num"><input type="number" id="n4" data-for="4" data-scale="1" step="1">%</span></div>
+      <div class="row"><label for="p5">强制圆形</label>
+        <input type="checkbox" id="p5" data-param="5"><span></span></div>
+    </div>
+
+    <div class="group" id="dpadGroup">
+      <h3>十字键 / 键盘模式</h3>
+      <div class="row"><label for="p11">方向数</label>
+        <select id="p11" data-param="11">
+          <option value="8">8 方向（斜推默认同时按两个键，也可以单独设键）</option>
+          <option value="4">4 方向（只按一个键，不会两个键一起按）</option>
+        </select></div>
+      <div class="row"><label for="p9">按下阈值</label>
+        <input type="range" id="p9" data-param="9" min="5" max="100" step="1">
+        <span class="num"><input type="number" id="n9" data-for="9" data-scale="1" step="1">%</span></div>
+      <div class="row"><label for="p10">松开阈值</label>
+        <input type="range" id="p10" data-param="10" min="1" max="100" step="1">
+        <span class="num"><input type="number" id="n10" data-for="10" data-scale="1" step="1">%</span></div>
+      <div class="hint">松开阈值比按下阈值小一点，可以防止在临界点来回闪。</div>
+      <div style="margin-top:10px;font-size:14px">键位 <span class="val" style="font-size:12px">点格子，再按键盘上的键。Esc 取消。</span></div>
+      <div class="bind" id="bind">
+        <div class="cell" data-dir="5"><span class="clear" title="恢复默认">×</span><span class="arrow">↖ 左上</span><span class="k"></span></div>
+        <div class="cell" data-dir="6"><span class="clear" title="恢复默认">×</span><span class="arrow">↑ 上</span><span class="k"></span></div>
+        <div class="cell" data-dir="7"><span class="clear" title="恢复默认">×</span><span class="arrow">↗ 右上</span><span class="k"></span></div>
+        <div class="cell" data-dir="4"><span class="clear" title="恢复默认">×</span><span class="arrow">← 左</span><span class="k"></span></div>
+        <div class="cell center">摇杆</div>
+        <div class="cell" data-dir="0"><span class="clear" title="恢复默认">×</span><span class="arrow">→ 右</span><span class="k"></span></div>
+        <div class="cell" data-dir="3"><span class="clear" title="恢复默认">×</span><span class="arrow">↙ 左下</span><span class="k"></span></div>
+        <div class="cell" data-dir="2"><span class="clear" title="恢复默认">×</span><span class="arrow">↓ 下</span><span class="k"></span></div>
+        <div class="cell" data-dir="1"><span class="clear" title="恢复默认">×</span><span class="arrow">↘ 右下</span><span class="k"></span></div>
+      </div>
+      <div class="hint" style="margin-left:0">斜方向默认是同时按相邻的两个键（比如左上 = W+A）。给斜方向设了键以后，点格子右上角的 <b>×</b> 就能恢复成两个键一起按；上下左右点 × 会恢复成 W/S/A/D。键位只在<b>键盘模式</b>下生效；其他模式下摇杆当十字键用。</div>
+      <div class="hint" id="modeHint" style="margin-left:0;color:var(--warn)"></div>
+    </div>
+
+    <div class="group" id="swGroup">
+      <h3>摇杆按键（SW） <span class="swlive" id="swLive">未按下</span></h3>
+      <div class="row"><label for="swPin">引脚</label>
+        <div class="swrow">
+          <select id="swPin"></select>
+          <button id="swDetect">自动识别</button>
+        </div></div>
+      <div class="hint" id="swDetectHint">不知道是哪个引脚？点"自动识别"，然后按一下摇杆。</div>
+      <div class="row"><label for="swButton">手柄模式下</label>
+        <select id="swButton">
+          <option value="0">A（B1）</option><option value="1">B（B2）</option>
+          <option value="2">X（B3）</option><option value="3">Y（B4）</option>
+          <option value="4">LB（L1）</option><option value="5">RB（R1）</option>
+          <option value="6">LT（L2）</option><option value="7">RT（R2）</option>
+          <option value="8">Back / Select（S1）</option><option value="9">Start（S2）</option>
+          <option value="10">左摇杆按下 LS（L3）</option><option value="11">右摇杆按下 RS（R3）</option>
+          <option value="12">Guide / Home（A1）</option><option value="13">截图 Capture（A2）</option>
+        </select></div>
+      <div class="row"><label>键盘模式下</label>
+        <div class="swrow"><div class="bind" style="margin:0;display:block"><div class="cell swkey" id="swKey"><span class="clear" title="恢复默认">×</span><span class="k"></span></div></div>
+        <span class="val" style="font-size:12px">点一下，再按键盘上的键</span></div></div>
+      <div class="hint" style="margin-left:0">设置引脚后，这个引脚原来在网页配置 Pin Mapping 里的功能会被取代。之后"按住它插线进网页配置"就不能用了，请用下面的"重启进入网页配置"按钮。</div>
+    </div>
+
+    <details class="adv">
+      <summary>高级设置</summary>
+      <div class="row"><label for="p6">误差率</label>
+        <input type="range" id="p6" data-param="6" min="500" max="1000" step="5">
+        <span class="num"><input type="number" id="n6" data-for="6" data-scale="10" step="0.1">%</span></div>
+      <div class="hint">摇杆推到边上输出不满，或者斜推和正推不一样时微调。一般保持 100%。</div>
+      <div class="row"><label for="p7">开启平滑</label>
+        <input type="checkbox" id="p7" data-param="7"><span></span></div>
+      <div class="row"><label for="p8">平滑强度</label>
+        <input type="range" id="p8" data-param="8" min="10" max="1000" step="10">
+        <span class="num"><input type="number" id="n8" data-for="8" data-scale="100" step="0.1"></span></div>
+      <div class="hint">让输出更稳，但会增加一点点延迟。</div>
+    </details>
+
+    <div class="group">
+      <div class="bar">
+        <button class="primary" id="saveBtn">保存到手柄</button>
+        <span class="unsaved" id="unsaved">有未保存的修改（改动已生效，但拔线后会丢失）</span>
+      </div>
+    </div>
+    <div class="group">
+      <h3>其他</h3>
+      <div class="bar">
+        <button id="webcfgBtn">重启进入网页配置</button>
+        <button id="bootselBtn">进入固件升级模式</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const USAGE_PAGE = 0xFF4A;
+  const CMD = { HELLO: 1, GET_PARAMS: 2, SET_PARAM: 3, SAVE: 4, GET_LIVE: 5, REBOOT: 6, CALIBRATE: 7 };
+  const PARAM_COUNT = 15;
+  let inputMode = -1, gpioState = 0, detectBase = null;
+  const $ = (id) => document.getElementById(id);
+
+  let device = null, seq = 0, inflight = null, queue = [], stick = 0, stickCount = 2;
+  let params = [[], []], live = [null, null], dirty = false;
+
+  function notice(text, bad) {
+    const n = $('notice');
+    n.textContent = text || '';
+    n.className = 'notice' + (text ? ' show' : '') + (bad ? ' bad' : '');
+  }
+
+  if (!('hid' in navigator)) {
+    notice('这个浏览器不支持 WebHID。请用电脑上的 Chrome 或 Edge 打开这个页面。', true);
+    $('connectBtn').disabled = true;
+  }
+
+  // ---- request / reply (one request in flight) ----
+  function request(cmd, payload = []) {
+    return new Promise((resolve, reject) => {
+      queue.push({ cmd, payload, resolve, reject });
+      pump();
+    });
+  }
+
+  async function pump() {
+    if (inflight || !device || queue.length === 0) return;
+    const job = queue.shift();
+    seq = (seq + 1) & 0xFF;
+    const buf = new Uint8Array(64);
+    buf[0] = job.cmd; buf[1] = seq;
+    job.payload.forEach((b, i) => buf[2 + i] = b);
+    inflight = { ...job, seq, timer: setTimeout(() => {
+      const j = inflight; inflight = null; j.reject(new Error('timeout')); pump();
+    }, 500) };
+    try {
+      await device.sendReport(0, buf);
+    } catch (e) {
+      clearTimeout(inflight.timer); const j = inflight; inflight = null; j.reject(e); pump();
+    }
+  }
+
+  function onReport(e) {
+    const d = new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength);
+    if (!inflight || d[1] !== inflight.seq || d[0] !== (inflight.cmd | 0x80)) return;
+    clearTimeout(inflight.timer);
+    const j = inflight; inflight = null;
+    j.resolve(d);
+    pump();
+  }
+
+  const i32 = (d, o) => (d[o] | (d[o+1] << 8) | (d[o+2] << 16) | (d[o+3] << 24));
+  const u16 = (d, o) => d[o] | (d[o+1] << 8);
+  const le32 = (v) => [v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF, (v >> 24) & 0xFF];
+
+  function readParams(d) {
+    const s = d[3], out = [];
+    for (let p = 1; p <= PARAM_COUNT; p++) out[p] = i32(d, 4 + (p - 1) * 4);
+    params[s] = out;
+    return s;
+  }
+
+  // ---- connect ----
+  $('connectBtn').onclick = async () => {
+    try {
+      const list = await navigator.hid.requestDevice({ filters: [{ usagePage: USAGE_PAGE }] });
+      if (!list.length) return;
+      await open(list[0]);
+    } catch (e) { notice('连接失败：' + e.message, true); }
+  };
+
+  async function open(dev) {
+    device = dev;
+    if (!device.opened) await device.open();
+    device.addEventListener('inputreport', onReport);
+    const hello = await request(CMD.HELLO);
+    stickCount = hello[4] || 2;
+    inputMode = hello[3] >= 2 ? hello[16] : -1;
+    if (!hello[5]) notice('已连接，但手柄上没有开启模拟摇杆插件（Add-ons → Analog）。请先在网页配置里开启。', true);
+    else notice('');
+    for (let s = 0; s < stickCount; s++) readParams(await request(CMD.GET_PARAMS, [s]));
+    $('dot').classList.add('on');
+    $('statusText').textContent = '已连接：' + (device.productName || '手柄');
+    $('connectBtn').textContent = '已连接';
+    $('connectBtn').disabled = true;
+    $('app').classList.remove('disabled-area');
+    fillControls();
+    loop();
+  }
+
+  navigator.hid && navigator.hid.addEventListener('disconnect', (e) => {
+    if (e.device !== device) return;
+    device = null; inflight = null; queue = [];
+    $('dot').classList.remove('on');
+    $('statusText').textContent = '已断开';
+    $('connectBtn').textContent = '重新连接';
+    $('connectBtn').disabled = false;
+    $('app').classList.add('disabled-area');
+  });
+
+  // Reconnect to a device already granted
+  navigator.hid && navigator.hid.getDevices().then((list) => {
+    const d = list.find((x) => x.collections.some((c) => c.usagePage === USAGE_PAGE));
+    if (d) open(d).catch(() => {});
+  });
+
+  // ---- controls ----
+  const fmt = {
+    3: (v) => v + '%', 4: (v) => v + '%', 9: (v) => v + '%', 10: (v) => v + '%',
+    6: (v) => (v / 10).toFixed(1) + '%', 8: (v) => (v / 100).toFixed(1),
+    12: (v) => (v / 10).toFixed(1) + '°',
+  };
+
+  function fillControls() {
+    const p = params[stick] || [];
+    document.querySelectorAll('[data-param]').forEach((el) => {
+      const id = +el.dataset.param, v = p[id];
+      if (v === undefined) return;
+      if (el.type === 'checkbox') el.checked = !!v; else el.value = v;
+      showNum(id, v);
+    });
+    $('dpadGroup').style.opacity = (p[1] === 0) ? 1 : .5;
+    renderBind();
+    renderSw();
+    document.querySelectorAll('#tabs button').forEach((b) => {
+      b.classList.toggle('active', +b.dataset.stick === stick);
+      b.disabled = +b.dataset.stick >= stickCount;
+    });
+  }
+
+  // Fast slider moves: always send the newest value, never more than one per parameter at a time
+  const wanted = {}, sending = {};
+  function sendParam(s, id) {
+    const key = s + ':' + id;
+    if (sending[key]) return;
+    const v = wanted[key];
+    sending[key] = true;
+    request(CMD.SET_PARAM, [s, id, ...le32(v)])
+      .then((d) => {
+        readParams(d);
+        if (d[2] !== 0) notice('这个数值手柄不接受，已恢复原来的值。', true);
+        markDirty();
+      })
+      .catch(() => {})
+      .finally(() => {
+        sending[key] = false;
+        if (wanted[key] !== v) sendParam(s, id);
+        else if (s === stick) fillControls();
+      });
+  }
+
+  document.querySelectorAll('[data-param]').forEach((el) => {
+    const id = +el.dataset.param;
+    const handler = () => {
+      let v = el.type === 'checkbox' ? (el.checked ? 1 : 0) : parseInt(el.value, 10);
+      if (id === 10 && v > (params[stick][9] || 100)) { v = params[stick][9]; el.value = v; }
+      if (id === 9 && v < (params[stick][10] || 0)) {
+        // Keep release <= press
+        wanted[stick + ':10'] = v; sendParam(stick, 10);
+      }
+      showNum(id, v);
+      if (id === 1) $('dpadGroup').style.opacity = (v === 0) ? 1 : .5;
+      wanted[stick + ':' + id] = v;
+      sendParam(stick, id);
+    };
+    el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', handler);
+  });
+
+  function markDirty() { dirty = true; $('unsaved').classList.add('show'); }
+
+  $('saveBtn').onclick = async () => {
+    try {
+      await request(CMD.SAVE);
+      dirty = false; $('unsaved').classList.remove('show');
+      notice('已保存到手柄。');
+      setTimeout(() => notice(''), 2000);
+    } catch (e) { notice('保存失败：' + e.message, true); }
+  };
+
+  $('webcfgBtn').onclick = () => {
+    if (dirty && !confirm('有未保存的修改，重启后会丢失。继续吗？')) return;
+    request(CMD.REBOOT, [1]).catch(() => {});
+    notice('手柄正在重启进入网页配置，请打开 http://192.168.7.1');
+  };
+  $('bootselBtn').onclick = () => {
+    if (dirty && !confirm('有未保存的修改，重启后会丢失。继续吗？')) return;
+    request(CMD.REBOOT, [2]).catch(() => {});
+    notice('手柄已进入固件升级模式：电脑上会出现 RPI-RP2 盘，把 .uf2 拖进去即可。');
+  };
+
+  document.querySelectorAll('#tabs button').forEach((b) => b.onclick = () => { stick = +b.dataset.stick; fillControls(); });
+
+  // ---- number boxes next to sliders ----
+  function showNum(id, v) {
+    const n = $('n' + id);
+    if (!n || document.activeElement === n) return;
+    const sc = +n.dataset.scale;
+    n.value = sc === 1 ? v : (v / sc).toFixed(1);
+  }
+  document.querySelectorAll('input[type=number][data-for]').forEach((n) => {
+    const id = +n.dataset.for, sc = +n.dataset.scale, slider = $('p' + id);
+    n.min = (+slider.min / sc); n.max = (+slider.max / sc);
+    const commit = () => {
+      let v = Math.round(parseFloat(n.value) * sc);
+      if (isNaN(v)) { fillControls(); return; }
+      v = Math.max(+slider.min, Math.min(+slider.max, v));
+      slider.value = v;
+      slider.dispatchEvent(new Event('input'));
+      n.value = sc === 1 ? v : (v / sc).toFixed(1);
+    };
+    n.addEventListener('change', commit);
+    n.addEventListener('keydown', (e) => { if (e.key === 'Enter') { commit(); n.blur(); } });
+  });
+
+  // ---- stick click (SW) ----
+  (() => {
+    const sel = $('swPin');
+    sel.innerHTML = '<option value="255">未设置</option>' +
+      Array.from({ length: 30 }, (_, i) => `<option value="${i}">GPIO ${i}</option>`).join('');
+  })();
+  function getSw() {
+    const v = ((params[stick] || [])[15] || 0) >>> 0;
+    return { pin: v & 0xFF, button: (v >>> 8) & 0xFF, key: (v >>> 16) & 0xFF };
+  }
+  function setSw(sw) {
+    const v = (sw.pin & 0xFF) | ((sw.button & 0xFF) << 8) | ((sw.key & 0xFF) << 16);
+    wanted[stick + ':15'] = v; sendParam(stick, 15);
+  }
+  let swWaiting = false;
+  function renderSw() {
+    const sw = getSw();
+    $('swPin').value = String(sw.pin);
+    $('swButton').value = String(sw.button);
+    const cell = $('swKey'), k = cell.querySelector('.k'), clr = cell.querySelector('.clear');
+    cell.classList.toggle('wait', swWaiting);
+    if (swWaiting) { k.textContent = '按一个键…'; k.className = 'k auto'; clr.classList.remove('has'); }
+    else if (sw.key) { k.textContent = keyName(sw.key); k.className = 'k'; clr.classList.add('has'); }
+    else { k.textContent = '（空）'; k.className = 'k auto'; clr.classList.remove('has'); }
+    $('swGroup').style.opacity = sw.pin === 255 ? .75 : 1;
+  }
+  $('swPin').addEventListener('change', () => { const sw = getSw(); sw.pin = +$('swPin').value; setSw(sw); });
+  $('swButton').addEventListener('change', () => { const sw = getSw(); sw.button = +$('swButton').value; setSw(sw); });
+  $('swKey').addEventListener('click', (e) => {
+    if (e.target.classList.contains('clear')) { const sw = getSw(); sw.key = 0; setSw(sw); return; }
+    swWaiting = !swWaiting; waiting = -1; renderSw(); renderBind();
+  });
+  $('swDetect').addEventListener('click', () => {
+    detectBase = gpioState;
+    $('swDetectHint').textContent = '现在按一下摇杆…（Esc 取消）';
+  });
+  function checkDetect() {
+    if (detectBase === null) return;
+    const fell = (detectBase & ~gpioState) & 0x3FFFFFFF;   // pins that went low
+    if (!fell) return;
+    const pin = 31 - Math.clz32(fell & -fell);
+    detectBase = null;
+    $('swDetectHint').textContent = '识别到 GPIO ' + pin + '，已设置。';
+    const sw = getSw(); sw.pin = pin; setSw(sw);
+  }
+
+  // ---- key binding ----
+  const HID = {};
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').forEach((c, i) => HID['Key' + c] = 0x04 + i);
+  '1234567890'.split('').forEach((c, i) => HID['Digit' + c] = 0x1E + i);
+  Object.assign(HID, { Enter: 0x28, Backspace: 0x2A, Tab: 0x2B, Space: 0x2C, Minus: 0x2D, Equal: 0x2E,
+    BracketLeft: 0x2F, BracketRight: 0x30, Backslash: 0x31, Semicolon: 0x33, Quote: 0x34, Backquote: 0x35,
+    Comma: 0x36, Period: 0x37, Slash: 0x38, CapsLock: 0x39, Insert: 0x49, Home: 0x4A, PageUp: 0x4B,
+    Delete: 0x4C, End: 0x4D, PageDown: 0x4E, ArrowRight: 0x4F, ArrowLeft: 0x50, ArrowDown: 0x51, ArrowUp: 0x52,
+    NumpadDivide: 0x54, NumpadMultiply: 0x55, NumpadSubtract: 0x56, NumpadAdd: 0x57, NumpadEnter: 0x58,
+    NumpadDecimal: 0x63, ControlLeft: 0xE0, ShiftLeft: 0xE1, AltLeft: 0xE2, ControlRight: 0xE4,
+    ShiftRight: 0xE5, AltRight: 0xE6 });
+  for (let i = 1; i <= 12; i++) HID['F' + i] = 0x39 + i;
+  for (let i = 1; i <= 9; i++) HID['Numpad' + i] = 0x58 + i;
+  HID.Numpad0 = 0x62;
+  const NAMES = {};
+  for (const [code, id] of Object.entries(HID)) {
+    NAMES[id] = code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Arrow(.*)/, (m, d) => ({Up:'↑',Down:'↓',Left:'←',Right:'→'})[d])
+      .replace('Numpad', '小键盘').replace('Left', '左').replace('Right', '右').replace('Control', 'Ctrl')
+      .replace('Space', '空格').replace('Enter', '回车');
+  }
+  const keyName = (id) => NAMES[id] || ('0x' + id.toString(16));
+
+  function getKeys() {
+    const p = params[stick] || [], a = p[13] >>> 0, b = p[14] >>> 0, k = [];
+    for (let i = 0; i < 4; i++) { k[i] = (a >>> (8 * i)) & 0xFF; k[i + 4] = (b >>> (8 * i)) & 0xFF; }
+    return k;
+  }
+  function setKeys(k) {
+    let a = 0, b = 0;
+    for (let i = 0; i < 4; i++) { a |= (k[i] & 0xFF) << (8 * i); b |= (k[i + 4] & 0xFF) << (8 * i); }
+    wanted[stick + ':13'] = a | 0; sendParam(stick, 13);
+    wanted[stick + ':14'] = b | 0; sendParam(stick, 14);
+    params[stick][13] = a | 0; params[stick][14] = b | 0;
+    renderBind();
+  }
+  const DEFAULT_KEYS = [0x07, 0, 0x16, 0, 0x04, 0, 0x1A, 0];   // D, -, S, -, A, -, W, -
+  const dirMode = () => (params[stick] || [])[11];
+  function effective(k, dir) {
+    if (k[dir]) return [k[dir]];
+    if (dir & 1) return [k[dir - 1], k[(dir + 1) & 7]].filter(Boolean);
+    return [];
+  }
+
+  let waiting = -1;
+  function renderBind() {
+    const k = getKeys(), mode = dirMode();
+    document.querySelectorAll('#bind .cell[data-dir]').forEach((cell) => {
+      const dir = +cell.dataset.dir, el = cell.querySelector('.k'), clr = cell.querySelector('.clear');
+      const diag = (dir & 1) === 1;
+      cell.classList.toggle('off', mode === 4 && diag);
+      cell.classList.toggle('wait', waiting === dir);
+      if (waiting === dir) { el.textContent = '按一个键…'; el.className = 'k auto'; clr.classList.remove('has'); return; }
+      const e = effective(k, dir);
+      const custom = diag ? !!k[dir] : (k[dir] !== DEFAULT_KEYS[dir]);
+      clr.classList.toggle('has', custom);
+      if (diag && !k[dir]) {
+        el.textContent = e.length ? e.map(keyName).join('+') : '（空）';
+        el.className = 'k auto';
+      } else {
+        el.textContent = k[dir] ? keyName(k[dir]) : '（空）';
+        el.className = k[dir] ? 'k' : 'k auto';
+      }
+    });
+    const h = $('modeHint');
+    h.textContent = (inputMode >= 0 && inputMode !== 3)
+      ? '提示：手柄现在不是键盘模式，所以这些键位暂时不起作用（摇杆在当十字键用）。' : '';
+  }
+
+  document.querySelectorAll('#bind .cell[data-dir]').forEach((cell) => {
+    cell.addEventListener('click', (e) => {
+      const dir = +cell.dataset.dir;
+      if (e.target.classList.contains('clear')) {
+        // Diagonal: back to the two-key combo. Up/down/left/right: back to W/S/A/D.
+        const k = getKeys(); k[dir] = DEFAULT_KEYS[dir]; setKeys(k); return;
+      }
+
+      waiting = (waiting === dir) ? -1 : dir;
+      swWaiting = false; renderSw();
+      renderBind();
+    });
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (detectBase !== null && e.code === 'Escape') { detectBase = null; $('swDetectHint').textContent = '已取消。'; return; }
+    if (swWaiting) {
+      e.preventDefault();
+      if (e.code === 'Escape') { swWaiting = false; renderSw(); return; }
+      const id = HID[e.code];
+      if (!id) { notice('这个键暂时不支持，换一个试试。', true); setTimeout(() => notice(''), 2000); return; }
+      swWaiting = false; const sw = getSw(); sw.key = id; setSw(sw); params[stick][15] = (sw.pin | (sw.button << 8) | (id << 16)); renderSw();
+      return;
+    }
+    if (waiting < 0) return;
+    e.preventDefault();
+    if (e.code === 'Escape') { waiting = -1; renderBind(); return; }
+    const id = HID[e.code];
+    if (!id) { notice('这个键暂时不支持，换一个试试。', true); setTimeout(() => notice(''), 2000); return; }
+    const k = getKeys(); k[waiting] = id; waiting = -1; setKeys(k);
+  });
+
+  function drawBindLive(l) {
+    const sec = (l && l.present) ? l.sector : -1;
+    document.querySelectorAll('#bind .cell[data-dir]').forEach((cell) => {
+      cell.classList.toggle('live', +cell.dataset.dir === sec);
+    });
+    const pr = $('pressing');
+    if (sec < 0 || (params[stick] || [])[1] !== 0) { pr.innerHTML = ''; return; }
+    const keys = effective(getKeys(), sec);
+    pr.innerHTML = keys.length ? '正在按：<b>' + keys.map(keyName).join(' + ') + '</b>' : '正在按：（这个方向没有设键）';
+  }
+
+  // ---- calibration ----
+  let calibrating = false, trail = [];
+  const calMsg = (t, bad) => { notice(t, bad); if (!bad) setTimeout(() => notice(''), 3000); };
+  function calUi(busy) {
+    calibrating = busy; trail = [];
+    $('calIdle').style.display = busy ? 'none' : 'flex';
+    $('calBusy').style.display = busy ? 'flex' : 'none';
+    document.querySelectorAll('#tabs button').forEach((b) => b.disabled = busy || +b.dataset.stick >= stickCount);
+  }
+  async function calibrate(action) {
+    const d = await request(CMD.CALIBRATE, [stick, action]);
+    return d[2] === 0;
+  }
+  $('calCenter').onclick = async () => {
+    if (await calibrate(1)) { markDirty(); calMsg('已记住中心位置。记得点"保存到手柄"。'); }
+    else calMsg('校准失败：这个摇杆没有设置引脚，或者模拟摇杆插件没开。', true);
+  };
+  $('calRange').onclick = async () => {
+    if (await calibrate(2)) {
+      calUi(true);
+      $('calHint').textContent = '把摇杆推到底，沿着边缘慢慢转 2～3 圈，然后点"完成"。';
+    } else calMsg('无法开始校准：这个摇杆没有设置引脚，或者模拟摇杆插件没开。', true);
+  };
+  $('calDone').onclick = async () => {
+    const ok = await calibrate(3);
+    calUi(false);
+    $('calHint').textContent = ok ? '范围校准完成。记得点"保存到手柄"。' : '没有记录到足够的范围，请重新开始，转的时候要推到底。';
+    if (ok) markDirty(); else notice('范围校准没有完成：摇杆转动的范围太小。', true);
+  };
+  $('calCancel').onclick = async () => {
+    await calibrate(4).catch(() => {});
+    calUi(false);
+    $('calHint').textContent = '已取消，校准没有改变。';
+  };
+  $('calReset').onclick = async () => {
+    if (!confirm('恢复默认校准？会使用完整的数值范围，并把当前位置当作中心（请先松开摇杆）。')) return;
+    if (await calibrate(5)) { markDirty(); calMsg('已恢复默认校准。记得点"保存到手柄"。'); }
+  };
+
+  // ---- live view ----
+  async function loop() {
+    while (device) {
+      if (queue.length === 0 && !inflight) {
+        try {
+          const d = await request(CMD.GET_LIVE);
+          if (d[2] === 0) gpioState = (d[27] | (d[28] << 8) | (d[29] << 16) | (d[30] << 24)) >>> 0;
+          if (d[2] === 0) for (let s = 0; s < 2; s++) {
+            const o = 3 + s * 12;
+            live[s] = { present: !!d[o], rx: u16(d, o+1) / 65535, ry: u16(d, o+3) / 65535,
+              ox: u16(d, o+5) / 65535, oy: u16(d, o+7) / 65535, dpad: d[o+9],
+              sector: d[o+10] === 0xFF ? -1 : d[o+10], sw: !!d[o+11] };
+          }
+        } catch (e) { /* ignore a missed frame */ }
+      }
+      draw();
+      await new Promise((r) => setTimeout(r, 16));
+    }
+  }
+
+  const cv = $('view'), ctx = cv.getContext('2d');
+  function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+
+  function draw() {
+    const W = cv.width, c = W / 2, R = W * 0.44;
+    const p = params[stick] || [], l = live[stick];
+    ctx.clearRect(0, 0, W, W);
+    ctx.lineWidth = 2;
+    // frame
+    ctx.strokeStyle = css('--line'); ctx.beginPath(); ctx.arc(c, c, R, 0, Math.PI * 2); ctx.stroke();
+    // crosshair, rotated
+    const rot = (p[12] || 0) / 10 * Math.PI / 180;
+    ctx.save(); ctx.translate(c, c); ctx.rotate(-rot);
+    ctx.strokeStyle = css('--line'); ctx.setLineDash([6, 6]);
+    ctx.beginPath(); ctx.moveTo(-R, 0); ctx.lineTo(R, 0); ctx.moveTo(0, -R); ctx.lineTo(0, R); ctx.stroke();
+    ctx.restore(); ctx.setLineDash([]);
+    // deadzones
+    ctx.strokeStyle = '#c27c0e';
+    ring(R * (p[3] || 0) / 100); ring(R * (p[4] || 100) / 100);
+    // D-pad thresholds (on the output scale)
+    if (p[1] === 0) {
+      ctx.strokeStyle = '#1f9d55'; ring(R * (p[9] || 50) / 100);
+      ctx.setLineDash([5, 6]); ring(R * (p[10] || 40) / 100); ctx.setLineDash([]);
+    }
+    if (calibrating && l && l.present) {
+      trail.push([l.rx, l.ry]); if (trail.length > 2000) trail.shift();
+      ctx.strokeStyle = css('--accent'); ctx.globalAlpha = .5; ctx.beginPath();
+      trail.forEach(([x, y], i) => { const px = (x - .5) * 2 * R + c, py = (y - .5) * 2 * R + c; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+      ctx.stroke(); ctx.globalAlpha = 1;
+    }
+    if (l && l.present) {
+      dot((l.rx - .5) * 2 * R + c, (l.ry - .5) * 2 * R + c, 10, '#9aa3b5');
+      dot((l.ox - .5) * 2 * R + c, (l.oy - .5) * 2 * R + c, 13, css('--accent'));
+    } else if (l && !l.present) {
+      ctx.fillStyle = css('--muted'); ctx.font = '28px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('这个摇杆没有设置引脚', c, c);
+    }
+    drawBindLive(l);
+    const swOn = !!(l && l.sw);
+    $('swLive').classList.toggle('on', swOn);
+    $('swLive').textContent = swOn ? '按下' : '未按下';
+    checkDetect();
+    function ring(r) { if (r <= 0) return; ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2); ctx.stroke(); }
+    function dot(x, y, r, color) { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }
+  }
+  draw();
+
+  window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+})();
+</script>
+</body>
+</html>
