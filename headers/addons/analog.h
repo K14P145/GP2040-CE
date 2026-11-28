@@ -140,6 +140,18 @@
 #ifndef ANALOG_SW_BUTTON2
 #define ANALOG_SW_BUTTON2 11
 #endif
+#ifndef ANALOG_SW_PIN
+#define ANALOG_SW_PIN -1
+#endif
+#ifndef ANALOG_SW_KEY
+#define ANALOG_SW_KEY 0
+#endif
+#ifndef ANALOG_SW_PIN2
+#define ANALOG_SW_PIN2 -1
+#endif
+#ifndef ANALOG_SW_KEY2
+#define ANALOG_SW_KEY2 0
+#endif
 #define ANALOG_SW_DEBOUNCE_MS 5
 
 #define ADC_COUNT 2
