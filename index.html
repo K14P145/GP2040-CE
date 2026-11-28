@@ -149,6 +149,18 @@
 
   <section class="card">
     <div class="group">
+      <h3>输入模式</h3>
+      <div class="row"><label for="inputMode">电脑把手柄当成</label>
+        <select id="inputMode">
+          <option value="0">XInput（Xbox 手柄）</option>
+          <option value="3">键盘</option>
+          <option value="14">通用 HID 手柄（D-Input）</option>
+          <option value="17">SInput</option>
+        </select></div>
+      <div class="hint">切换后手柄会自动保存并重启，网页会自动重新连接。PS5、Switch 等主机模式请在原来的网页配置里切换（主机模式下这个网页连不上）。</div>
+    </div>
+
+    <div class="group">
       <h3>输出</h3>
       <div class="row"><label for="p1">模式</label>
         <select id="p1" data-param="1">
@@ -270,8 +282,9 @@
 <script>
 (() => {
   const USAGE_PAGE = 0xFF4A;
-  const CMD = { HELLO: 1, GET_PARAMS: 2, SET_PARAM: 3, SAVE: 4, GET_LIVE: 5, REBOOT: 6, CALIBRATE: 7, PROFILE: 8 };
+  const CMD = { HELLO: 1, GET_PARAMS: 2, SET_PARAM: 3, SAVE: 4, GET_LIVE: 5, REBOOT: 6, CALIBRATE: 7, PROFILE: 8, INPUT_MODE: 9 };
   const PARAM_COUNT = 15;
+  let expectReconnect = false;
   let inputMode = -1, gpioState = 0, detectBase = null, pins = [255, 255, 255, 255], profile = -1, protocol = 0;
   const $ = (id) => document.getElementById(id);
 
@@ -380,6 +393,16 @@
     $('app').classList.add('disabled-area');
   });
 
+  // A device we were already allowed to use came back (e.g. after a mode switch)
+  navigator.hid && navigator.hid.addEventListener('connect', (e) => {
+    if (device) return;
+    const d = e.device;
+    if (!d.collections.some((c) => c.usagePage === USAGE_PAGE)) return;
+    setTimeout(() => open(d).then(() => {
+      if (expectReconnect) { expectReconnect = false; notice('已重新连接。'); setTimeout(() => notice(''), 2000); }
+    }).catch(() => {}), 600);
+  });
+
   // Reconnect to a device already granted
   navigator.hid && navigator.hid.getDevices().then((list) => {
     const d = list.find((x) => x.collections.some((c) => c.usagePage === USAGE_PAGE));
@@ -405,6 +428,7 @@
     renderBind();
     renderSw();
     renderProfile();
+    renderInputMode();
     document.querySelectorAll('#tabs button').forEach((b) => {
       b.classList.toggle('active', +b.dataset.stick === stick);
       b.disabled = +b.dataset.stick >= stickCount;
@@ -474,6 +498,30 @@
   document.querySelectorAll('#tabs button').forEach((b) => b.onclick = () => { stick = +b.dataset.stick; fillControls(); });
 
   // ---- profiles ----
+  function renderInputMode() {
+    const sel = $('inputMode');
+    sel.disabled = protocol < 5;
+    if (inputMode >= 0) {
+      if (![...sel.options].some((o) => +o.value === inputMode)) {
+        const o = document.createElement('option'); o.value = inputMode; o.textContent = '其他模式（' + inputMode + '）'; sel.appendChild(o);
+      }
+      sel.value = String(inputMode);
+    }
+  }
+  $('inputMode').addEventListener('change', async () => {
+    const m = +$('inputMode').value;
+    const names = { 0: 'XInput', 3: '键盘', 14: '通用 HID', 17: 'SInput' };
+    const msg = '切换到「' + (names[m] || m) + '」模式？手柄会保存当前设置并重启。' + (dirty ? '\n（未保存的修改会一起保存到配置 ' + (profile + 1) + '）' : '');
+    if (!confirm(msg)) { renderInputMode(); return; }
+    try {
+      const d = await request(CMD.INPUT_MODE, [1, m]);
+      if (d[2] !== 0) { notice('这个模式不能从这里切换。', true); renderInputMode(); return; }
+      dirty = false; $('unsaved').classList.remove('show');
+      expectReconnect = true;
+      notice('手柄正在重启……会自动重新连接。如果没有连上，请点右上角"重新连接"。');
+    } catch (e) { notice('切换失败：' + e.message, true); }
+  });
+
   function renderProfile() {
     document.querySelectorAll('#profiles button').forEach((b) => b.classList.toggle('active', +b.dataset.p === profile));
     $('saveTo').textContent = profile >= 0 ? '（保存到配置 ' + (profile + 1) + '）' : '';
