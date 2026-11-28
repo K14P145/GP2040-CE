@@ -70,6 +70,10 @@
   .notice { max-width: 1100px; margin: 16px auto 0; padding: 12px 16px; border-radius: 10px;
     background: var(--accent-soft); font-size: 14px; display: none; }
   .notice.show { display: block; }
+  .notice.reconnect { display: none; align-items: center; gap: 14px; flex-wrap: wrap; position: fixed;
+    left: 50%; bottom: 24px; transform: translateX(-50%); width: min(720px, calc(100% - 32px)); margin: 0;
+    z-index: 10; box-shadow: 0 8px 30px rgba(0,0,0,.18); border: 1px solid #f3b4b4; }
+  .notice.reconnect.show { display: flex; }
   .notice.bad { background: #fde8e8; color: #8a1f1f; }
   .profiles { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-right: 8px; }
   .profiles button { width: 36px; padding: 6px 0; }
@@ -117,6 +121,10 @@
 </header>
 
 <div class="notice" id="notice"></div>
+<div class="notice bad reconnect" id="reconnectBox">
+  <span id="reconnectText">手柄没有自动连上。</span>
+  <button class="primary" id="reconnectBtn">重新连接</button>
+</div>
 
 <main id="app" class="disabled-area">
   <section class="card">
@@ -158,7 +166,7 @@
           <option value="17">SInput</option>
         </select></div>
       <div class="hint" id="modePending" style="color:var(--warn)"></div>
-      <div class="hint">输入模式跟着配置走。改了以后点"保存到手柄"才生效；只有模式真的变了，手柄才会重启一次（电脑要重新识别设备），网页会自动重新连接。PS5、Switch 等主机模式请在原来的网页配置里切换。</div>
+      <div class="hint">输入模式跟着配置走。改输入模式或切换配置后，点"保存到手柄"才生效；只有模式真的变了，手柄才会重启一次（电脑要重新识别设备），网页会自动重新连接。PS5、Switch 等主机模式请在原来的网页配置里切换。</div>
     </div>
 
     <div class="group">
@@ -286,7 +294,7 @@
   const USAGE_PAGE = 0xFF4A;
   const CMD = { HELLO: 1, GET_PARAMS: 2, SET_PARAM: 3, SAVE: 4, GET_LIVE: 5, REBOOT: 6, CALIBRATE: 7, PROFILE: 8, INPUT_MODE: 9 };
   const PARAM_COUNT = 15;
-  let expectReconnect = false;
+  let expectReconnect = false, reconnectTimer = null;
   let configMode = -1;   // input mode set for the active profile (applied on save)
   let inputMode = -1, gpioState = 0, detectBase = null, pins = [255, 255, 255, 255], profile = -1, protocol = 0;
   const $ = (id) => document.getElementById(id);
@@ -351,6 +359,7 @@
   }
 
   // ---- connect ----
+  $('reconnectBtn').onclick = () => $('connectBtn').onclick();
   $('connectBtn').onclick = async () => {
     try {
       const list = await navigator.hid.requestDevice({ filters: [{ usagePage: USAGE_PAGE }] });
@@ -383,6 +392,8 @@
     $('connectBtn').textContent = '已连接';
     $('connectBtn').disabled = true;
     $('app').classList.remove('disabled-area');
+    clearTimeout(reconnectTimer);
+    $('reconnectBox').classList.remove('show');
     fillControls();
     loop();
   }
@@ -395,6 +406,15 @@
     $('connectBtn').textContent = '重新连接';
     $('connectBtn').disabled = false;
     $('app').classList.add('disabled-area');
+    clearTimeout(reconnectTimer);
+    reconnectTimer = setTimeout(() => {
+      if (device) return;
+      $('reconnectText').textContent = expectReconnect
+        ? '手柄重启好了，但没有自动连上（换成 XInput 等模式后，浏览器会把它当成新设备，需要你点一下允许）。请点"重新连接"，在列表里选手柄。'
+        : '手柄断开了。插好以后请点"重新连接"。';
+      $('reconnectBox').classList.add('show');
+      notice('');
+    }, expectReconnect ? 8000 : 1500);
   });
 
   // A device we were already allowed to use came back (e.g. after a mode switch)
@@ -558,18 +578,26 @@
     if (p === profile) return;
     if (dirty) {
       const save = confirm('配置 ' + (profile + 1) + ' 有未保存的修改。\n\n确定：先保存到配置 ' + (profile + 1) + '，再切换\n取消：不保存，直接切换');
-      if (save) await request(CMD.SAVE);
+      if (save) {
+        const sv = await request(CMD.SAVE);
+        if (sv[5]) {
+          expectReconnect = true; dirty = false; $('unsaved').classList.remove('show');
+          notice('已保存配置 ' + (profile + 1) + '。手柄正在重启切换输入模式，重新连接后再切换配置。');
+          return;
+        }
+      }
     }
     const d = await request(CMD.PROFILE, [1, p]);
     if (d[2] !== 0) { notice('切换失败。', true); return; }
     profile = d[3];
-    if (d[5]) { expectReconnect = true; dirty = false; $('unsaved').classList.remove('show');
-      notice('已切换到配置 ' + (profile + 1) + '。这套配置的输入模式不同，手柄正在重启，会自动重新连接……'); return; }
-    await readInputMode();
     for (let s = 0; s < stickCount; s++) readParams(await request(CMD.GET_PARAMS, [s]));
-    dirty = false; $('unsaved').classList.remove('show');
+    await readInputMode();
+    // The switch is kept (and a different input mode applied) when saving
+    markDirty();
     fillControls();
-    notice('已切换到配置 ' + (profile + 1) + '。'); setTimeout(() => notice(''), 2000);
+    notice('已切换到配置 ' + (profile + 1) + '，摇杆设置已经生效。点"保存到手柄"才会记住这次切换'
+      + (d[6] ? '，保存时手柄会重启切换输入模式。' : '。'));
+    setTimeout(() => notice(''), 4000);
   }));
 
   // ---- number boxes next to sliders ----

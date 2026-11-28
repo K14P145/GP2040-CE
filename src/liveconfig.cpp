@@ -213,13 +213,11 @@ void LiveConfig::handle(const uint8_t* req) {
 			ensureProfiles();
 			AnalogOptions& ao = Storage::getInstance().getAddonOptions().analogOptions;
 			if (req[2] == 1) {
+				// The profile's stick settings apply at once; its input mode and the
+				// profile choice itself are kept only when the page saves
 				if (!loadProfile(req[3])) { reply[2] = STATUS_BAD_ARG; }
-				else {
-					if (analog != nullptr) analog->reloadTuning();
-					const bool restart = needsRestart();
-					EventManager::getInstance().triggerEvent(new GPStorageSaveEvent(true, restart));
-					reply[5] = restart ? 1 : 0;
-				}
+				else if (analog != nullptr) { analog->reloadTuning(); }
+				reply[6] = needsRestart() ? 1 : 0;
 			}
 			reply[3] = (uint8_t)ao.active_profile;
 			reply[4] = LIVECONFIG_PROFILE_COUNT;

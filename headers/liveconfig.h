@@ -34,17 +34,20 @@
 //   0x07 CALIBRATE   [2] stick, [3] 1 = center now, 2 = start range, 3 = finish range,
 //                    4 = cancel range, 5 = reset to full range (and center now)
 //                    -> [3] stick (status 2 if the range was too small)
-//   0x08 PROFILE     [2] 0 = info, 1 = switch to profile [3] (0..2; loads it and saves)
-//                    -> [3] active profile, [4] profile count
+//   0x08 PROFILE     [2] 0 = info, 1 = switch to profile [3] (0..2). The stick
+//                    settings apply at once; the switch (and the profile's input
+//                    mode) is kept when the page saves.
+//                    -> [3] active profile, [4] profile count,
+//                       [6] 1 = saving will restart into another input mode
 //
 //   0x09 INPUT_MODE  [2] 0 = get, 1 = set [3] mode for the active profile (applied
 //                    when the profile is saved; only modes this interface works in:
 //                    XInput 0, Keyboard 3, Generic HID 14, SInput 17)
 //                    -> [3] running mode, [4] mode set for the active profile
 //
-// The input mode belongs to the profile. SAVE and PROFILE restart the controller
-// only when the profile's input mode differs from the running one; they return
-// [5] = 1 when a restart follows.
+// The input mode belongs to the profile. SAVE restarts the controller only when
+// the profile's input mode differs from the running one; it returns [5] = 1
+// when a restart follows.
 //
 // HELLO also returns [17..20] the stick pins: X1, Y1, X2, Y2 (0xFF = none),
 // and SAVE stores the active settings into the active profile before writing.
@@ -64,7 +67,7 @@
 //      (0 B1 .. 13 A2), byte 2 keyboard key. Setting a GPIO assigns that pin
 //      to the add-on in the pin mapping (and frees the stick's previous pin).
 
-#define LIVECONFIG_PROTOCOL_VERSION 6
+#define LIVECONFIG_PROTOCOL_VERSION 7
 #define LIVECONFIG_PROFILE_COUNT    3
 #define LIVECONFIG_PARAM_COUNT      15
 
