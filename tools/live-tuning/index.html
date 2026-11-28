@@ -74,6 +74,8 @@
   .tabs { display: flex; gap: 6px; margin-bottom: 14px; }
   .tabs button.active { background: var(--accent-soft); border-color: var(--accent); }
   .disabled-area { opacity: .45; pointer-events: none; }
+  .cal { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
+  .cal h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; }
   .pressing { text-align: center; margin-top: 12px; font-size: 14px; color: var(--muted); min-height: 22px; }
   .pressing b { color: var(--ink); }
   .bind { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-width: 330px; margin: 8px auto 4px; }
@@ -123,6 +125,19 @@
       <span style="--c: #1f9d55">按下/松开阈值</span>
     </div>
     <div class="pressing" id="pressing"></div>
+    <div class="cal">
+      <h3>校准</h3>
+      <div class="bar" id="calIdle">
+        <button id="calCenter">校准中心</button>
+        <button id="calRange">校准范围</button>
+        <button id="calReset">恢复默认</button>
+      </div>
+      <div class="bar" id="calBusy" style="display:none">
+        <button class="primary" id="calDone">完成</button>
+        <button id="calCancel">取消</button>
+      </div>
+      <div class="hint" style="margin:8px 0 0" id="calHint">校准中心：松开摇杆，点"校准中心"。校准范围：点开始后把摇杆推到底沿边缘慢慢转 2～3 圈，再点"完成"。校准完记得点"保存到手柄"。</div>
+    </div>
   </section>
 
   <section class="card">
@@ -246,7 +261,7 @@
 <script>
 (() => {
   const USAGE_PAGE = 0xFF4A;
-  const CMD = { HELLO: 1, GET_PARAMS: 2, SET_PARAM: 3, SAVE: 4, GET_LIVE: 5, REBOOT: 6 };
+  const CMD = { HELLO: 1, GET_PARAMS: 2, SET_PARAM: 3, SAVE: 4, GET_LIVE: 5, REBOOT: 6, CALIBRATE: 7 };
   const PARAM_COUNT = 15;
   let inputMode = -1, gpioState = 0, detectBase = null;
   const $ = (id) => document.getElementById(id);
@@ -619,6 +634,45 @@
     pr.innerHTML = keys.length ? '正在按：<b>' + keys.map(keyName).join(' + ') + '</b>' : '正在按：（这个方向没有设键）';
   }
 
+  // ---- calibration ----
+  let calibrating = false, trail = [];
+  const calMsg = (t, bad) => { notice(t, bad); if (!bad) setTimeout(() => notice(''), 3000); };
+  function calUi(busy) {
+    calibrating = busy; trail = [];
+    $('calIdle').style.display = busy ? 'none' : 'flex';
+    $('calBusy').style.display = busy ? 'flex' : 'none';
+    document.querySelectorAll('#tabs button').forEach((b) => b.disabled = busy || +b.dataset.stick >= stickCount);
+  }
+  async function calibrate(action) {
+    const d = await request(CMD.CALIBRATE, [stick, action]);
+    return d[2] === 0;
+  }
+  $('calCenter').onclick = async () => {
+    if (await calibrate(1)) { markDirty(); calMsg('已记住中心位置。记得点"保存到手柄"。'); }
+    else calMsg('校准失败：这个摇杆没有设置引脚，或者模拟摇杆插件没开。', true);
+  };
+  $('calRange').onclick = async () => {
+    if (await calibrate(2)) {
+      calUi(true);
+      $('calHint').textContent = '把摇杆推到底，沿着边缘慢慢转 2～3 圈，然后点"完成"。';
+    } else calMsg('无法开始校准：这个摇杆没有设置引脚，或者模拟摇杆插件没开。', true);
+  };
+  $('calDone').onclick = async () => {
+    const ok = await calibrate(3);
+    calUi(false);
+    $('calHint').textContent = ok ? '范围校准完成。记得点"保存到手柄"。' : '没有记录到足够的范围，请重新开始，转的时候要推到底。';
+    if (ok) markDirty(); else notice('范围校准没有完成：摇杆转动的范围太小。', true);
+  };
+  $('calCancel').onclick = async () => {
+    await calibrate(4).catch(() => {});
+    calUi(false);
+    $('calHint').textContent = '已取消，校准没有改变。';
+  };
+  $('calReset').onclick = async () => {
+    if (!confirm('恢复默认校准？会使用完整的数值范围，并把当前位置当作中心（请先松开摇杆）。')) return;
+    if (await calibrate(5)) { markDirty(); calMsg('已恢复默认校准。记得点"保存到手柄"。'); }
+  };
+
   // ---- live view ----
   async function loop() {
     while (device) {
@@ -662,6 +716,12 @@
     if (p[1] === 0) {
       ctx.strokeStyle = '#1f9d55'; ring(R * (p[9] || 50) / 100);
       ctx.setLineDash([5, 6]); ring(R * (p[10] || 40) / 100); ctx.setLineDash([]);
+    }
+    if (calibrating && l && l.present) {
+      trail.push([l.rx, l.ry]); if (trail.length > 2000) trail.shift();
+      ctx.strokeStyle = css('--accent'); ctx.globalAlpha = .5; ctx.beginPath();
+      trail.forEach(([x, y], i) => { const px = (x - .5) * 2 * R + c, py = (y - .5) * 2 * R + c; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+      ctx.stroke(); ctx.globalAlpha = 1;
     }
     if (l && l.present) {
       dot((l.rx - .5) * 2 * R + c, (l.ry - .5) * 2 * R + c, 10, '#9aa3b5');

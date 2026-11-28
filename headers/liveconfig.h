@@ -31,6 +31,9 @@
 //                       D-pad mask, direction (0..7 clockwise from right, 0xFF none),
 //                       stick click pressed; then [27..30] GPIO levels (bit per pin)
 //   0x06 REBOOT      [2] 1 = web config, 2 = BOOTSEL (firmware update), 3 = controller
+//   0x07 CALIBRATE   [2] stick, [3] 1 = center now, 2 = start range, 3 = finish range,
+//                    4 = cancel range, 5 = reset to full range (and center now)
+//                    -> [3] stick (status 2 if the range was too small)
 //
 // Parameters (per stick):
 //   1 mode (0 D-pad/keyboard, 1 left stick, 2 right stick)

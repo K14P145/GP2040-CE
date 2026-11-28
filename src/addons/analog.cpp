@@ -360,6 +360,15 @@ void __not_in_flash_func(AnalogInput::process)() {
 
         AxisSample& axis = samples[sample];
         adc_instance& stick = adc_pairs[axis.stick];
+        if (axis.stick == cal_stick) {
+            if (axis.xAxis) {
+                stick.cal_min_x = std::min(stick.cal_min_x, adcValue);
+                stick.cal_max_x = std::max(stick.cal_max_x, adcValue);
+            } else {
+                stick.cal_min_y = std::min(stick.cal_min_y, adcValue);
+                stick.cal_max_y = std::max(stick.cal_max_y, adcValue);
+            }
+        }
         float value = axis.xAxis
             ? normalizePin(adcValue, stick.x_center, stick.x_min, stick.x_max)
             : normalizePin(adcValue, stick.y_center, stick.y_min, stick.y_max);
@@ -473,4 +482,100 @@ uint8_t __not_in_flash_func(AnalogInput::stickToDpad)(adc_instance & adc_inst) {
     int sector = (int)((angle + 22.5f) / 45.0f) % 8;
     adc_inst.sector = (int8_t)sector;
     return dirs8[sector];
+}
+
+// ---------------------------------------------------------------------------
+// Calibration (live tuning)
+
+bool AnalogInput::calibrateCenter(int i) {
+    if (i < 0 || i >= ADC_COUNT) return false;
+    adc_instance& s = adc_pairs[i];
+    if (!isValidPin(s.x_pin) && !isValidPin(s.y_pin)) return false;
+    AnalogOptions& o = Storage::getInstance().getAddonOptions().analogOptions;
+    const bool first = (i == 0);
+    if (isValidPin(s.x_pin)) {
+        s.x_center = readCalibrationSample(s.x_pin);
+        if (first) { o.joystick_center_x = s.x_center; o.has_joystick_center_x = true; }
+        else { o.joystick_center_x2 = s.x_center; o.has_joystick_center_x2 = true; }
+    }
+    if (isValidPin(s.y_pin)) {
+        s.y_center = readCalibrationSample(s.y_pin);
+        if (first) { o.joystick_center_y = s.y_center; o.has_joystick_center_y = true; }
+        else { o.joystick_center_y2 = s.y_center; o.has_joystick_center_y2 = true; }
+    }
+    // The stored center is used from now on instead of sampling at boot
+    s.auto_calibration = false;
+    if (first) { o.auto_calibrate = false; o.has_auto_calibrate = true; }
+    else { o.auto_calibrate2 = false; o.has_auto_calibrate2 = true; }
+    s.x_ema_initialized = false;
+    s.y_ema_initialized = false;
+    return true;
+}
+
+bool AnalogInput::beginRangeCalibration(int i) {
+    if (i < 0 || i >= ADC_COUNT) return false;
+    adc_instance& s = adc_pairs[i];
+    if (!isValidPin(s.x_pin) && !isValidPin(s.y_pin)) return false;
+    s.cal_min_x = s.cal_min_y = ADC_MAX;
+    s.cal_max_x = s.cal_max_y = 0;
+    cal_stick = i;
+    return true;
+}
+
+bool AnalogInput::endRangeCalibration(int i, bool keep) {
+    if (i < 0 || i >= ADC_COUNT || cal_stick != i) return false;
+    cal_stick = -1;
+    if (!keep) return true;
+    adc_instance& s = adc_pairs[i];
+    // Each axis must have moved well past its center on both sides
+    const uint32_t MIN_SWING = ADC_MAX / 8;
+    auto okAxis = [&](bool valid, uint32_t lo, uint32_t hi, uint32_t center) {
+        return !valid || (lo + MIN_SWING < center && center + MIN_SWING < hi);
+    };
+    if (!okAxis(isValidPin(s.x_pin), s.cal_min_x, s.cal_max_x, s.x_center) ||
+        !okAxis(isValidPin(s.y_pin), s.cal_min_y, s.cal_max_y, s.y_center)) {
+        return false;
+    }
+    // Pull the ends in slightly so a full push reliably reaches 100%
+    auto inset = [](uint32_t edge, uint32_t center) {
+        return (edge < center) ? edge + (center - edge) / 64 : edge - (edge - center) / 64;
+    };
+    AnalogOptions& o = Storage::getInstance().getAddonOptions().analogOptions;
+    const bool first = (i == 0);
+    if (isValidPin(s.x_pin)) {
+        s.x_min = inset(s.cal_min_x, s.x_center);
+        s.x_max = inset(s.cal_max_x, s.x_center);
+        if (first) { o.joystick_min_x = s.x_min; o.joystick_max_x = s.x_max; o.has_joystick_min_x = o.has_joystick_max_x = true;
+                     o.joystick_center_x = s.x_center; o.has_joystick_center_x = true; }
+        else { o.joystick_min_x2 = s.x_min; o.joystick_max_x2 = s.x_max; o.has_joystick_min_x2 = o.has_joystick_max_x2 = true;
+               o.joystick_center_x2 = s.x_center; o.has_joystick_center_x2 = true; }
+    }
+    if (isValidPin(s.y_pin)) {
+        s.y_min = inset(s.cal_min_y, s.y_center);
+        s.y_max = inset(s.cal_max_y, s.y_center);
+        if (first) { o.joystick_min_y = s.y_min; o.joystick_max_y = s.y_max; o.has_joystick_min_y = o.has_joystick_max_y = true;
+                     o.joystick_center_y = s.y_center; o.has_joystick_center_y = true; }
+        else { o.joystick_min_y2 = s.y_min; o.joystick_max_y2 = s.y_max; o.has_joystick_min_y2 = o.has_joystick_max_y2 = true;
+               o.joystick_center_y2 = s.y_center; o.has_joystick_center_y2 = true; }
+    }
+    // Keep the center that the range was measured around
+    s.auto_calibration = false;
+    if (first) { o.auto_calibrate = false; o.has_auto_calibrate = true; }
+    else { o.auto_calibrate2 = false; o.has_auto_calibrate2 = true; }
+    return true;
+}
+
+bool AnalogInput::resetCalibration(int i) {
+    if (i < 0 || i >= ADC_COUNT) return false;
+    if (cal_stick == i) cal_stick = -1;
+    adc_instance& s = adc_pairs[i];
+    AnalogOptions& o = Storage::getInstance().getAddonOptions().analogOptions;
+    const bool first = (i == 0);
+    s.x_min = s.y_min = 0;
+    s.x_max = s.y_max = ADC_MAX;
+    if (first) { o.joystick_min_x = o.joystick_min_y = 0; o.joystick_max_x = o.joystick_max_y = ADC_MAX;
+                 o.has_joystick_min_x = o.has_joystick_min_y = o.has_joystick_max_x = o.has_joystick_max_y = true; }
+    else { o.joystick_min_x2 = o.joystick_min_y2 = 0; o.joystick_max_x2 = o.joystick_max_y2 = ADC_MAX;
+           o.has_joystick_min_x2 = o.has_joystick_min_y2 = o.has_joystick_max_x2 = o.has_joystick_max_y2 = true; }
+    return calibrateCenter(i);
 }

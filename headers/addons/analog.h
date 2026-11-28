@@ -190,6 +190,8 @@ typedef struct
     bool sw_pressed;         // debounced
     bool sw_raw;
     uint32_t sw_changed_ms;
+    // Range calibration in progress: raw ADC extremes seen
+    uint16_t cal_min_x, cal_max_x, cal_min_y, cal_max_y;
     // Rotation
     float rotation_cos;
     float rotation_sin;
@@ -231,9 +233,18 @@ public:
     // Keyboard input mode: key codes the sticks in D-pad mode press now.
     // Returns how many were written to codes (at most max).
     uint8_t getStickKeys(uint8_t* codes, uint8_t max) const;
+
+    // Calibration (live tuning). Changes apply at once and go to storage;
+    // a save writes them to flash.
+    bool calibrateCenter(int stick_num);       // current position becomes the center
+    bool beginRangeCalibration(int stick_num); // start recording the extremes
+    bool endRangeCalibration(int stick_num, bool keep); // keep = store the recorded range
+    bool resetCalibration(int stick_num);      // full ADC range, center = now
+    int rangeCalibrationStick() const { return cal_stick; }
 private:
     static AnalogInput* active;
     bool keyboard_mode = false;  // Keyboard input mode: sticks send their own keys
+    int cal_stick = -1;          // stick under range calibration, -1 none
     void loadTuning(int stick_num);
     void setupSwPin(int stick_num);
     void readSw(adc_instance & stick, Gamepad * gamepad);

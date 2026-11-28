@@ -27,6 +27,7 @@
 #define CMD_SAVE        0x04
 #define CMD_GET_LIVE    0x05
 #define CMD_REBOOT      0x06
+#define CMD_CALIBRATE   0x07
 #define REPLY_FLAG      0x80
 
 // Status
@@ -179,6 +180,22 @@ void LiveConfig::handle(const uint8_t* req) {
 				default: reply[2] = STATUS_BAD_ARG; replyPending = true; return;
 			}
 			EventManager::getInstance().triggerEvent(new GPRestartEvent(mode));
+			break;
+		}
+		case CMD_CALIBRATE: {
+			const uint8_t stick = req[2];
+			reply[3] = stick;
+			if (analog == nullptr) { reply[2] = STATUS_NO_ANALOG; break; }
+			bool ok = false;
+			switch (req[3]) {
+				case 1: ok = analog->calibrateCenter(stick); break;
+				case 2: ok = analog->beginRangeCalibration(stick); break;
+				case 3: ok = analog->endRangeCalibration(stick, true); break;
+				case 4: ok = analog->endRangeCalibration(stick, false); break;
+				case 5: ok = analog->resetCalibration(stick); break;
+				default: break;
+			}
+			if (!ok) reply[2] = STATUS_BAD_ARG;
 			break;
 		}
 		default:
