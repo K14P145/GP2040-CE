@@ -157,16 +157,17 @@
           <option value="14">通用 HID 手柄（D-Input）</option>
           <option value="17">SInput</option>
         </select></div>
-      <div class="hint">切换后手柄会自动保存并重启，网页会自动重新连接。PS5、Switch 等主机模式请在原来的网页配置里切换（主机模式下这个网页连不上）。</div>
+      <div class="hint" id="modePending" style="color:var(--warn)"></div>
+      <div class="hint">输入模式跟着配置走。改了以后点"保存到手柄"才生效；只有模式真的变了，手柄才会重启一次（电脑要重新识别设备），网页会自动重新连接。PS5、Switch 等主机模式请在原来的网页配置里切换。</div>
     </div>
 
     <div class="group">
       <h3>输出</h3>
       <div class="row"><label for="p1">模式</label>
         <select id="p1" data-param="1">
-          <option value="1">左摇杆</option>
-          <option value="2">右摇杆</option>
-          <option value="0">十字键 / 键盘</option>
+          <option value="1" class="padOnly">左摇杆</option>
+          <option value="2" class="padOnly">右摇杆</option>
+          <option value="0" id="optDigital">十字键</option>
         </select></div>
       <div class="hint" id="pinsHint" style="margin-top:-2px"></div>
       <div class="row"><label for="p2">反转</label>
@@ -195,7 +196,7 @@
     </div>
 
     <div class="group" id="dpadGroup">
-      <h3>十字键 / 键盘模式</h3>
+      <h3 id="dpadTitle">十字键</h3>
       <div class="row"><label for="p11">方向数</label>
         <select id="p11" data-param="11">
           <option value="8">8 方向（斜推默认同时按两个键，也可以单独设键）</option>
@@ -208,6 +209,7 @@
         <input type="range" id="p10" data-param="10" min="1" max="100" step="1">
         <span class="num"><input type="number" id="n10" data-for="10" data-scale="1" step="1">%</span></div>
       <div class="hint">松开阈值比按下阈值小一点，可以防止在临界点来回闪。</div>
+      <div id="keyArea">
       <div style="margin-top:10px;font-size:14px">键位 <span class="val" style="font-size:12px">点格子，再按键盘上的键。Esc 取消。</span></div>
       <div class="bind" id="bind">
         <div class="cell" data-dir="5"><span class="clear" title="恢复默认">×</span><span class="arrow">↖ 左上</span><span class="k"></span></div>
@@ -220,8 +222,8 @@
         <div class="cell" data-dir="2"><span class="clear" title="恢复默认">×</span><span class="arrow">↓ 下</span><span class="k"></span></div>
         <div class="cell" data-dir="1"><span class="clear" title="恢复默认">×</span><span class="arrow">↘ 右下</span><span class="k"></span></div>
       </div>
-      <div class="hint" style="margin-left:0">斜方向默认是同时按相邻的两个键（比如左上 = W+A）。给斜方向设了键以后，点格子右上角的 <b>×</b> 就能恢复成两个键一起按；上下左右点 × 会恢复成 W/S/A/D。键位只在<b>键盘模式</b>下生效；其他模式下摇杆当十字键用。</div>
-      <div class="hint" id="modeHint" style="margin-left:0;color:var(--warn)"></div>
+      <div class="hint" style="margin-left:0">斜方向默认是同时按相邻的两个键（比如左上 = W+A）。给斜方向设了键以后，点格子右上角的 <b>×</b> 就能恢复成两个键一起按；上下左右点 × 会恢复成 W/S/A/D。</div>
+      </div>
     </div>
 
     <div class="group" id="swGroup">
@@ -232,7 +234,7 @@
           <button id="swDetect">自动识别</button>
         </div></div>
       <div class="hint" id="swDetectHint">不知道是哪个引脚？点"自动识别"，然后按一下摇杆。</div>
-      <div class="row"><label for="swButton">手柄模式下</label>
+      <div class="row" id="swBtnRow"><label for="swButton">对应手柄按键</label>
         <select id="swButton">
           <option value="0">A（B1）</option><option value="1">B（B2）</option>
           <option value="2">X（B3）</option><option value="3">Y（B4）</option>
@@ -242,7 +244,7 @@
           <option value="10">左摇杆按下 LS（L3）</option><option value="11">右摇杆按下 RS（R3）</option>
           <option value="12">Guide / Home（A1）</option><option value="13">截图 Capture（A2）</option>
         </select></div>
-      <div class="row"><label>键盘模式下</label>
+      <div class="row" id="swKeyRow"><label>对应键盘按键</label>
         <div class="swrow"><div class="bind" style="margin:0;display:block"><div class="cell swkey" id="swKey"><span class="clear" title="恢复默认">×</span><span class="k"></span></div></div>
         <span class="val" style="font-size:12px">点一下，再按键盘上的键</span></div></div>
       <div class="hint" style="margin-left:0">设置引脚后，这个引脚原来在网页配置 Pin Mapping 里的功能会被取代。之后"按住它插线进网页配置"就不能用了，请用下面的"重启进入网页配置"按钮。</div>
@@ -285,6 +287,7 @@
   const CMD = { HELLO: 1, GET_PARAMS: 2, SET_PARAM: 3, SAVE: 4, GET_LIVE: 5, REBOOT: 6, CALIBRATE: 7, PROFILE: 8, INPUT_MODE: 9 };
   const PARAM_COUNT = 15;
   let expectReconnect = false;
+  let configMode = -1;   // input mode set for the active profile (applied on save)
   let inputMode = -1, gpioState = 0, detectBase = null, pins = [255, 255, 255, 255], profile = -1, protocol = 0;
   const $ = (id) => document.getElementById(id);
 
@@ -374,6 +377,7 @@
       profile = pr[3];
       $('profiles').style.display = 'flex';
     }
+    await readInputMode();
     $('dot').classList.add('on');
     $('statusText').textContent = '已连接：' + (device.productName || '手柄');
     $('connectBtn').textContent = '已连接';
@@ -424,7 +428,6 @@
       if (el.type === 'checkbox') el.checked = !!v; else el.value = v;
       showNum(id, v);
     });
-    $('dpadGroup').style.opacity = (p[1] === 0) ? 1 : .5;
     renderBind();
     renderSw();
     renderProfile();
@@ -466,7 +469,7 @@
         wanted[stick + ':10'] = v; sendParam(stick, 10);
       }
       showNum(id, v);
-      if (id === 1) $('dpadGroup').style.opacity = (v === 0) ? 1 : .5;
+      if (id === 1) { params[stick][1] = v; renderInputMode(); }
       wanted[stick + ':' + id] = v;
       sendParam(stick, id);
     };
@@ -477,8 +480,9 @@
 
   $('saveBtn').onclick = async () => {
     try {
-      await request(CMD.SAVE);
+      const d = await request(CMD.SAVE);
       dirty = false; $('unsaved').classList.remove('show');
+      if (d[5]) { expectReconnect = true; notice('已保存。手柄正在重启并切换输入模式，会自动重新连接……'); return; }
       notice(profile >= 0 ? '已保存到配置 ' + (profile + 1) + '。' : '已保存到手柄。');
       setTimeout(() => notice(''), 2000);
     } catch (e) { notice('保存失败：' + e.message, true); }
@@ -498,27 +502,47 @@
   document.querySelectorAll('#tabs button').forEach((b) => b.onclick = () => { stick = +b.dataset.stick; fillControls(); });
 
   // ---- profiles ----
+  const MODE_NAMES = { 0: 'XInput', 3: '键盘', 14: '通用 HID', 17: 'SInput' };
+  const isKbd = () => (configMode >= 0 ? configMode : inputMode) === 3;
+  async function readInputMode() {
+    if (protocol < 6) { configMode = inputMode; return; }
+    const d = await request(CMD.INPUT_MODE, [0]);
+    inputMode = d[3]; configMode = d[4];
+  }
   function renderInputMode() {
     const sel = $('inputMode');
-    sel.disabled = protocol < 5;
-    if (inputMode >= 0) {
-      if (![...sel.options].some((o) => +o.value === inputMode)) {
-        const o = document.createElement('option'); o.value = inputMode; o.textContent = '其他模式（' + inputMode + '）'; sel.appendChild(o);
+    sel.disabled = protocol < 6;
+    const m = configMode >= 0 ? configMode : inputMode;
+    if (m >= 0) {
+      if (![...sel.options].some((o) => +o.value === m)) {
+        const o = document.createElement('option'); o.value = m; o.textContent = '其他模式（' + m + '）'; sel.appendChild(o);
       }
-      sel.value = String(inputMode);
+      sel.value = String(m);
     }
+    $('modePending').textContent = (configMode >= 0 && inputMode >= 0 && configMode !== inputMode)
+      ? '现在运行的是「' + (MODE_NAMES[inputMode] || inputMode) + '」模式，保存后手柄会重启并切换到「' + (MODE_NAMES[configMode] || configMode) + '」。' : '';
+    // Show only what applies to this input mode
+    const kbd = isKbd(), p = params[stick] || [];
+    document.querySelectorAll('#p1 .padOnly').forEach((o) => { o.hidden = kbd; o.disabled = kbd; });
+    $('optDigital').textContent = kbd ? '键盘按键' : '十字键';
+    $('dpadTitle').textContent = kbd ? '键盘按键' : '十字键';
+    $('keyArea').style.display = kbd ? '' : 'none';
+    $('swBtnRow').style.display = kbd ? 'none' : '';
+    $('swKeyRow').style.display = kbd ? '' : 'none';
+    $('dpadGroup').style.display = (kbd || p[1] === 0) ? '' : 'none';
   }
   $('inputMode').addEventListener('change', async () => {
     const m = +$('inputMode').value;
-    const names = { 0: 'XInput', 3: '键盘', 14: '通用 HID', 17: 'SInput' };
-    const msg = '切换到「' + (names[m] || m) + '」模式？手柄会保存当前设置并重启。' + (dirty ? '\n（未保存的修改会一起保存到配置 ' + (profile + 1) + '）' : '');
-    if (!confirm(msg)) { renderInputMode(); return; }
     try {
       const d = await request(CMD.INPUT_MODE, [1, m]);
       if (d[2] !== 0) { notice('这个模式不能从这里切换。', true); renderInputMode(); return; }
-      dirty = false; $('unsaved').classList.remove('show');
-      expectReconnect = true;
-      notice('手柄正在重启……会自动重新连接。如果没有连上，请点右上角"重新连接"。');
+      inputMode = d[3]; configMode = d[4];
+      // Keyboard mode: the stick can only send keys
+      if (m === 3) for (let s = 0; s < stickCount; s++) {
+        if ((params[s] || [])[1] !== 0) { wanted[s + ':1'] = 0; sendParam(s, 1); }
+      }
+      markDirty();
+      fillControls();
     } catch (e) { notice('切换失败：' + e.message, true); }
   });
 
@@ -539,6 +563,9 @@
     const d = await request(CMD.PROFILE, [1, p]);
     if (d[2] !== 0) { notice('切换失败。', true); return; }
     profile = d[3];
+    if (d[5]) { expectReconnect = true; dirty = false; $('unsaved').classList.remove('show');
+      notice('已切换到配置 ' + (profile + 1) + '。这套配置的输入模式不同，手柄正在重启，会自动重新连接……'); return; }
+    await readInputMode();
     for (let s = 0; s < stickCount; s++) readParams(await request(CMD.GET_PARAMS, [s]));
     dirty = false; $('unsaved').classList.remove('show');
     fillControls();
@@ -676,9 +703,6 @@
         el.className = k[dir] ? 'k' : 'k auto';
       }
     });
-    const h = $('modeHint');
-    h.textContent = (inputMode >= 0 && inputMode !== 3)
-      ? '提示：手柄现在不是键盘模式，所以这些键位暂时不起作用（摇杆在当十字键用）。' : '';
   }
 
   document.querySelectorAll('#bind .cell[data-dir]').forEach((cell) => {

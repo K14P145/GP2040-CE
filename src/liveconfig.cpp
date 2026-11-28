@@ -159,7 +159,9 @@ void LiveConfig::handle(const uint8_t* req) {
 		}
 		case CMD_SAVE: {
 			storeActiveProfile();
-			EventManager::getInstance().triggerEvent(new GPStorageSaveEvent(true));
+			const bool restart = needsRestart();
+			EventManager::getInstance().triggerEvent(new GPStorageSaveEvent(true, restart));
+			reply[5] = restart ? 1 : 0;
 			break;
 		}
 		case CMD_GET_LIVE: {
@@ -214,7 +216,9 @@ void LiveConfig::handle(const uint8_t* req) {
 				if (!loadProfile(req[3])) { reply[2] = STATUS_BAD_ARG; }
 				else {
 					if (analog != nullptr) analog->reloadTuning();
-					EventManager::getInstance().triggerEvent(new GPStorageSaveEvent(true));
+					const bool restart = needsRestart();
+					EventManager::getInstance().triggerEvent(new GPStorageSaveEvent(true, restart));
+					reply[5] = restart ? 1 : 0;
 				}
 			}
 			reply[3] = (uint8_t)ao.active_profile;
@@ -226,18 +230,16 @@ void LiveConfig::handle(const uint8_t* req) {
 			if (req[2] == 1) {
 				const uint8_t mode = req[3];
 				// Only modes where this interface (and so the tuning page) still works
-				if (mode != INPUT_MODE_XINPUT && mode != INPUT_MODE_KEYBOARD &&
-						mode != INPUT_MODE_GENERIC && mode != INPUT_MODE_SINPUT) {
+				if (!liveModeAllowed(mode)) {
 					reply[2] = STATUS_BAD_ARG;
 				} else {
+					// Takes effect when the profile is saved
 					go.inputMode = (InputMode)mode;
 					go.has_inputMode = true;
-					// Keep the tuning settings with the profile, then save and restart
-					storeActiveProfile();
-					EventManager::getInstance().triggerEvent(new GPStorageSaveEvent(true, true));
 				}
 			}
-			reply[3] = (uint8_t)(req[2] == 1 ? go.inputMode : DriverManager::getInstance().getInputMode());
+			reply[3] = (uint8_t)DriverManager::getInstance().getInputMode();
+			reply[4] = (uint8_t)go.inputMode;
 			break;
 		}
 		default:
@@ -460,6 +462,16 @@ static void fromStick(AnalogOptions& o, bool s1, const AnalogStickProfile& p) {
 #undef GET
 }
 
+bool LiveConfig::liveModeAllowed(uint8_t mode) {
+	return mode == INPUT_MODE_XINPUT || mode == INPUT_MODE_KEYBOARD ||
+		mode == INPUT_MODE_GENERIC || mode == INPUT_MODE_SINPUT;
+}
+
+// The stored input mode differs from the one running: a restart applies it
+bool LiveConfig::needsRestart() {
+	return Storage::getInstance().getGamepadOptions().inputMode != DriverManager::getInstance().getInputMode();
+}
+
 // Profiles never stored start as copies of the active settings
 void LiveConfig::ensureProfiles() {
 	AnalogOptions& o = Storage::getInstance().getAddonOptions().analogOptions;
@@ -472,6 +484,8 @@ void LiveConfig::ensureProfiles() {
 		p = AnalogProfile_init_zero;
 		toStick(o, true, p.stick1);  p.has_stick1 = true;
 		toStick(o, false, p.stick2); p.has_stick2 = true;
+		p.input_mode = Storage::getInstance().getGamepadOptions().inputMode;
+		p.has_input_mode = true;
 	}
 }
 
@@ -481,6 +495,8 @@ void LiveConfig::storeActiveProfile() {
 	AnalogProfile& p = o.profiles[o.active_profile];
 	toStick(o, true, p.stick1);  p.has_stick1 = true;
 	toStick(o, false, p.stick2); p.has_stick2 = true;
+	p.input_mode = Storage::getInstance().getGamepadOptions().inputMode;
+	p.has_input_mode = true;
 }
 
 bool LiveConfig::loadProfile(uint8_t index) {
@@ -491,6 +507,11 @@ bool LiveConfig::loadProfile(uint8_t index) {
 	const AnalogProfile& p = o.profiles[index];
 	if (p.has_stick1) fromStick(o, true, p.stick1);
 	if (p.has_stick2) fromStick(o, false, p.stick2);
+	if (p.has_input_mode && liveModeAllowed((uint8_t)p.input_mode)) {
+		GamepadOptions& go = Storage::getInstance().getGamepadOptions();
+		go.inputMode = p.input_mode;
+		go.has_inputMode = true;
+	}
 	o.active_profile = index;
 	o.has_active_profile = true;
 	return true;

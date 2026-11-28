@@ -456,6 +456,7 @@ message AnalogProfile
 {
     optional AnalogStickProfile stick1 = 1;
     optional AnalogStickProfile stick2 = 2;
+    optional InputMode input_mode = 3;
 }
 
 message AnalogOptions
