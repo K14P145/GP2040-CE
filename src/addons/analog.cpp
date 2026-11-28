@@ -41,21 +41,85 @@ uint16_t AnalogInput::readCalibrationSample(Pin_t pin) {
     return (sum + 8) / 16;
 }
 
+AnalogInput* AnalogInput::active = nullptr;
+
+// Reads one stick's tunable options from storage. Safe to call while running:
+// pins and calibration are left alone.
+void AnalogInput::loadTuning(int i) {
+    const AnalogOptions& o = Storage::getInstance().getAddonOptions().analogOptions;
+    adc_instance& s = adc_pairs[i];
+    const bool first = (i == 0);
+
+    const bool emaWas = s.ema_option;
+    s.analog_invert = first ? o.analogAdc1Invert : o.analogAdc2Invert;
+    s.analog_dpad = first ? o.analogAdc1Mode : o.analogAdc2Mode;
+    s.ema_option = first ? o.analog_smoothing : o.analog_smoothing2;
+    const float strength = first ? o.smoothing_factor : o.smoothing_factor2;
+    s.error_rate = (first ? o.analog_error : o.analog_error2) / 1000.0f;
+    s.in_deadzone = (first ? o.inner_deadzone : o.inner_deadzone2) / 100.0f;
+    s.out_deadzone = (first ? o.outer_deadzone : o.outer_deadzone2) / 100.0f;
+    s.forced_circularity = first ? o.forced_circularity : o.forced_circularity2;
+
+    s.in_deadzone = std::clamp(s.in_deadzone, ANALOG_MINIMUM, ANALOG_MAX - ANALOG_MIN_DEADZONE_BAND);
+    s.out_deadzone = std::clamp(s.out_deadzone, s.in_deadzone + ANALOG_MIN_DEADZONE_BAND, ANALOG_MAX);
+    inverse_deadzone_span[i] = 1.0f / (s.out_deadzone - s.in_deadzone);
+
+    s.ema_option = s.ema_option && strength > 0.0f && strength <= 10.0f;
+    s.ema_smoothing = s.ema_option ? powf(10.0f, -0.5f * strength) : 0.0f;
+    if (s.ema_option != emaWas) {
+        s.x_ema_initialized = false;
+        s.y_ema_initialized = false;
+    }
+    if (s.error_rate <= 0.0f || s.error_rate > 1.0f) {
+        s.error_rate = 1.0f;
+    }
+
+    // Stick as D-pad / keyboard
+    uint32_t press = first ? o.dpad_press_threshold : o.dpad_press_threshold2;
+    uint32_t release = first ? o.dpad_release_threshold : o.dpad_release_threshold2;
+    press = std::clamp<uint32_t>(press, 5, 100);
+    release = std::clamp<uint32_t>(release, 1, press);
+    s.dpad_press = press / 100.0f;
+    s.dpad_release = release / 100.0f;
+    s.dpad_directions = ((first ? o.dpad_directions : o.dpad_directions2) == 4) ? 4 : 8;
+    if (s.analog_dpad != DpadMode::DPAD_MODE_DIGITAL) {
+        s.dpad_state = 0;
+    }
+
+    // Rotation, tenths of a degree
+    int32_t tenths = std::clamp<int32_t>(first ? o.rotation : o.rotation2, -450, 450);
+    const float rad = (tenths / 10.0f) * (float)M_PI / 180.0f;
+    s.rotation_cos = cosf(rad);
+    s.rotation_sin = sinf(rad);
+}
+
+void AnalogInput::reloadTuning() {
+    for (int i = 0; i < ADC_COUNT; i++) {
+        loadTuning(i);
+    }
+}
+
+void AnalogInput::getLive(int stick_num, AnalogLiveStick& out) const {
+    out = {};
+    if (stick_num < 0 || stick_num >= ADC_COUNT) {
+        return;
+    }
+    const adc_instance& s = adc_pairs[stick_num];
+    out.present = isValidPin(s.x_pin) || isValidPin(s.y_pin);
+    out.raw_x = s.raw_x;
+    out.raw_y = s.raw_y;
+    out.out_x = s.out_x;
+    out.out_y = s.out_y;
+    out.dpad = s.dpad_state;
+}
+
 void AnalogInput::setup() {
     const AnalogOptions& analogOptions = Storage::getInstance().getAddonOptions().analogOptions;
-    
-    // Setup our ADC Pair of Sticks
+
+    // Pins and calibration (set once per boot)
     adc_pairs[0].x_pin = analogOptions.analogAdc1PinX;
     adc_pairs[0].y_pin = analogOptions.analogAdc1PinY;
-    adc_pairs[0].analog_invert = analogOptions.analogAdc1Invert;
-    adc_pairs[0].analog_dpad = analogOptions.analogAdc1Mode;
-    adc_pairs[0].ema_option = analogOptions.analog_smoothing;
-    adc_pairs[0].ema_smoothing = analogOptions.smoothing_factor;
-    adc_pairs[0].error_rate = analogOptions.analog_error / 1000.0f;
-    adc_pairs[0].in_deadzone = analogOptions.inner_deadzone / 100.0f;
-    adc_pairs[0].out_deadzone = analogOptions.outer_deadzone / 100.0f;
     adc_pairs[0].auto_calibration = analogOptions.auto_calibrate;
-    adc_pairs[0].forced_circularity = analogOptions.forced_circularity;
     adc_pairs[0].joystick_center_x = analogOptions.joystick_center_x;
     adc_pairs[0].joystick_center_y = analogOptions.joystick_center_y;
     adc_pairs[0].x_min = analogOptions.joystick_min_x;
@@ -64,27 +128,13 @@ void AnalogInput::setup() {
     adc_pairs[0].y_max = analogOptions.joystick_max_y;
     adc_pairs[1].x_pin = analogOptions.analogAdc2PinX;
     adc_pairs[1].y_pin = analogOptions.analogAdc2PinY;
-    adc_pairs[1].analog_invert = analogOptions.analogAdc2Invert;
-    adc_pairs[1].analog_dpad = analogOptions.analogAdc2Mode;
-    adc_pairs[1].ema_option = analogOptions.analog_smoothing2;
-    adc_pairs[1].ema_smoothing = analogOptions.smoothing_factor2;
-    adc_pairs[1].error_rate = analogOptions.analog_error2 / 1000.0f;
-    adc_pairs[1].in_deadzone = analogOptions.inner_deadzone2 / 100.0f;
-    adc_pairs[1].out_deadzone = analogOptions.outer_deadzone2 / 100.0f;
     adc_pairs[1].auto_calibration = analogOptions.auto_calibrate2;
-    adc_pairs[1].forced_circularity = analogOptions.forced_circularity2;
     adc_pairs[1].joystick_center_x = analogOptions.joystick_center_x2;
     adc_pairs[1].joystick_center_y = analogOptions.joystick_center_y2;
     adc_pairs[1].x_min = analogOptions.joystick_min_x2;
     adc_pairs[1].x_max = analogOptions.joystick_max_x2;
     adc_pairs[1].y_min = analogOptions.joystick_min_y2;
     adc_pairs[1].y_max = analogOptions.joystick_max_y2;
-    
-
-    // Stick rotation (degrees, positive = clockwise as seen from above)
-    const float rotation = ANALOG_ROTATION_DEGREES * (float)M_PI / 180.0f;
-    rotation_cos = cosf(rotation);
-    rotation_sin = sinf(rotation);
 
     // Setup defaults and helpers
     sampleCount = 0;
@@ -98,9 +148,6 @@ void AnalogInput::setup() {
 
         adc_pairs[i].x_pin_adc = adc_pairs[i].x_pin - ADC_PIN_OFFSET;
         adc_pairs[i].y_pin_adc = adc_pairs[i].y_pin - ADC_PIN_OFFSET;
-        adc_pairs[i].in_deadzone = std::clamp(adc_pairs[i].in_deadzone, ANALOG_MINIMUM, ANALOG_MAX - ANALOG_MIN_DEADZONE_BAND);
-        adc_pairs[i].out_deadzone = std::clamp(adc_pairs[i].out_deadzone, adc_pairs[i].in_deadzone + ANALOG_MIN_DEADZONE_BAND, ANALOG_MAX);
-        inverse_deadzone_span[i] = 1.0f / (adc_pairs[i].out_deadzone - adc_pairs[i].in_deadzone);
         if (isValidPin(adc_pairs[i].x_pin)) samples[sampleCount++] = { (uint8_t)i, true, adc_pairs[i].x_pin_adc };
         if (isValidPin(adc_pairs[i].y_pin)) samples[sampleCount++] = { (uint8_t)i, false, adc_pairs[i].y_pin_adc };
         adc_pairs[i].x_value = ANALOG_CENTER;
@@ -112,14 +159,11 @@ void AnalogInput::setup() {
         adc_pairs[i].y_ema_initialized = false;
         adc_pairs[i].x_ema = ANALOG_CENTER;
         adc_pairs[i].y_ema = ANALOG_CENTER;
+        adc_pairs[i].ema_option = false;
         adc_pairs[i].dpad_state = 0;
-        const float strength = adc_pairs[i].ema_smoothing;
-        adc_pairs[i].ema_option &= strength > 0.0f && strength <= 10.0f;
-        adc_pairs[i].ema_smoothing = adc_pairs[i].ema_option ? powf(10.0f, -0.5f * strength) : 0.0f;
-        
-        if (adc_pairs[i].error_rate <= 0.0f || adc_pairs[i].error_rate > 1.0f) {
-            adc_pairs[i].error_rate = 1.0f;
-        }
+        adc_pairs[i].raw_x = adc_pairs[i].raw_y = ANALOG_CENTER;
+        adc_pairs[i].out_x = adc_pairs[i].out_y = ANALOG_CENTER;
+        loadTuning(i);
     }
 
     // Intialize and auto center X/Y for each pair
@@ -143,11 +187,15 @@ void AnalogInput::setup() {
             }
         }
     }
+
+    active = this;
 }
 
 void __force_inline AnalogInput::processStick(
         int stick_num, Gamepad *gamepad, uint32_t joystickMax) {
     adc_instance &stick = adc_pairs[stick_num];
+    stick.raw_x = stick.x_value;
+    stick.raw_y = stick.y_value;
     rotateStick(stick);
     stick.xy_magnitude = magnitudeCalculation(stick_num, stick);
     if (stick.xy_magnitude <= stick.in_deadzone) {
@@ -156,6 +204,8 @@ void __force_inline AnalogInput::processStick(
     } else {
         radialDeadzone(stick_num, stick);
     }
+    stick.out_x = stick.x_value;
+    stick.out_y = stick.y_value;
 
     // D-pad / keyboard mode: turn the stick direction into D-pad presses.
     if (stick.analog_dpad == DpadMode::DPAD_MODE_DIGITAL) {
@@ -272,14 +322,14 @@ void __not_in_flash_func(AnalogInput::radialDeadzone)(int stick_num, adc_instanc
 
 // Rotate the raw stick position around the center (before deadzones).
 void __not_in_flash_func(AnalogInput::rotateStick)(adc_instance & adc_inst) {
-    if (rotation_sin == 0.0f) {
+    if (adc_inst.rotation_sin == 0.0f) {
         return;
     }
     // Screen coordinates: +x right, +y down, so this rotates clockwise for positive angles.
     const float dx = adc_inst.x_value - ANALOG_CENTER;
     const float dy = adc_inst.y_value - ANALOG_CENTER;
-    adc_inst.x_value = std::clamp(ANALOG_CENTER + dx * rotation_cos - dy * rotation_sin, ANALOG_MINIMUM, ANALOG_MAX);
-    adc_inst.y_value = std::clamp(ANALOG_CENTER + dx * rotation_sin + dy * rotation_cos, ANALOG_MINIMUM, ANALOG_MAX);
+    adc_inst.x_value = std::clamp(ANALOG_CENTER + dx * adc_inst.rotation_cos - dy * adc_inst.rotation_sin, ANALOG_MINIMUM, ANALOG_MAX);
+    adc_inst.y_value = std::clamp(ANALOG_CENTER + dx * adc_inst.rotation_sin + dy * adc_inst.rotation_cos, ANALOG_MINIMUM, ANALOG_MAX);
 }
 
 // Convert the (deadzone-processed) stick position to a D-pad mask.
@@ -290,7 +340,7 @@ uint8_t __not_in_flash_func(AnalogInput::stickToDpad)(adc_instance & adc_inst) {
     const float dy = adc_inst.y_value - ANALOG_CENTER;   // -0.5 .. 0.5, + = down
     const float travel = std::sqrt(dx * dx + dy * dy) / ANALOG_CENTER;  // 0 .. ~1
 
-    const float threshold = adc_inst.dpad_state ? ANALOG_DPAD_RELEASE_THRESHOLD : ANALOG_DPAD_PRESS_THRESHOLD;
+    const float threshold = adc_inst.dpad_state ? adc_inst.dpad_release : adc_inst.dpad_press;
     if (travel < threshold) {
         return 0;
     }
@@ -313,7 +363,7 @@ uint8_t __not_in_flash_func(AnalogInput::stickToDpad)(adc_instance & adc_inst) {
         GAMEPAD_MASK_RIGHT, GAMEPAD_MASK_DOWN, GAMEPAD_MASK_LEFT, GAMEPAD_MASK_UP,
     };
 
-    if (ANALOG_DPAD_DIRECTIONS == 4) {
+    if (adc_inst.dpad_directions == 4) {
         int sector = (int)((angle + 45.0f) / 90.0f) % 4;
         return dirs4[sector];
     }

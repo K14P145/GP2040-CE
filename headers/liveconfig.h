@@ -1,0 +1,103 @@
+/*
+ * SPDX-License-Identifier: MIT
+ */
+
+#ifndef _LIVECONFIG_H_
+#define _LIVECONFIG_H_
+
+#include <stdint.h>
+
+#include "gpusbfunction.h"
+
+// Live tuning interface.
+//
+// A vendor-defined HID interface (usage page 0xFF4A) that a web page talks to
+// over WebHID while the controller stays a controller. Changes apply at once
+// (in RAM); SAVE writes them to flash. No reboot into web config is needed.
+//
+// Reports: 64 bytes, no report IDs, little-endian.
+//   Request: [0] command, [1] sequence, [2..] payload
+//   Reply:   [0] command | 0x80, [1] sequence, [2] status, [3..] data
+//
+// Commands:
+//   0x01 HELLO       -> [3] protocol, [4] stick count, [5] analog add-on loaded,
+//                       [6..] "GP2040LIVE"
+//   0x02 GET_PARAMS  [2] stick -> [3] stick, [4..] int32 per parameter 1..N
+//   0x03 SET_PARAM   [2] stick, [3] parameter, [4..7] int32 value
+//                    -> same data as GET_PARAMS, after the change
+//   0x04 SAVE        -> writes the settings to flash
+//   0x05 GET_LIVE    -> per stick, 10 bytes from [3]: present, raw x, raw y,
+//                       output x, output y (uint16, 0..65535, 32768 = center),
+//                       D-pad mask
+//   0x06 REBOOT      [2] 1 = web config, 2 = BOOTSEL (firmware update), 3 = controller
+//
+// Parameters (per stick):
+//   1 mode (0 D-pad/keyboard, 1 left stick, 2 right stick)
+//   2 invert (0 none, 1 X, 2 Y, 3 X+Y)
+//   3 inner deadzone %     4 outer deadzone %
+//   5 forced circularity   6 error rate (per mille, 1..1000)
+//   7 smoothing on/off     8 smoothing factor x100
+//   9 D-pad press %        10 D-pad release %
+//   11 D-pad directions (4 or 8)
+//   12 rotation, tenths of a degree (-450..450, + = clockwise)
+
+#define LIVECONFIG_PROTOCOL_VERSION 1
+#define LIVECONFIG_PARAM_COUNT      12
+
+// XInput mode: OFF, ON or AUTO (AUTO = PC only; consoles keep the stock identity)
+#ifndef LIVECONFIG_XINPUT_SETTING
+#define LIVECONFIG_XINPUT_SETTING USBFunctionSetting::AUTO
+#endif
+
+static const uint8_t liveconfig_report_descriptor[] __attribute__((unused)) =
+{
+	0x06, 0x4A, 0xFF,  // USAGE_PAGE (Vendor Defined 0xFF4A)
+	0x09, 0x01,        // USAGE (0x01)
+	0xA1, 0x01,        // COLLECTION (Application)
+	0x15, 0x00,        //   LOGICAL_MINIMUM (0)
+	0x26, 0xFF, 0x00,  //   LOGICAL_MAXIMUM (255)
+	0x75, 0x08,        //   REPORT_SIZE (8)
+	0x95, 0x40,        //   REPORT_COUNT (64)
+	0x09, 0x01,        //   USAGE (0x01)
+	0x81, 0x02,        //   INPUT (Data,Var,Abs)
+	0x09, 0x02,        //   USAGE (0x02)
+	0x91, 0x02,        //   OUTPUT (Data,Var,Abs)
+	0xC0               // END_COLLECTION
+};
+
+class LiveConfig : public GPUSBFunction {
+public:
+	LiveConfig(LiveConfig const&) = delete;
+	void operator=(LiveConfig const&) = delete;
+	static LiveConfig& getInstance()
+	{
+		static LiveConfig instance;
+		return instance;
+	}
+
+	USBFunctionSetting setting(InputMode mode) override;
+	const uint8_t* getReportDescriptor() override { return liveconfig_report_descriptor; }
+	uint16_t getReportDescriptorLength() override { return sizeof(liveconfig_report_descriptor); }
+	bool hasOutEndpoint() override { return true; }
+	uint16_t getReport(uint8_t report_id, hid_report_type_t report_type, uint8_t* buffer, uint16_t reqlen) override;
+	void setReport(uint8_t report_id, hid_report_type_t report_type, const uint8_t* buffer, uint16_t bufsize) override;
+	void reportComplete() override { send(); }
+	void usbUnmounted() override { replyPending = false; }
+	void process() override { send(); }
+
+	static constexpr uint16_t REPORT_SIZE = 64;
+
+private:
+	LiveConfig() = default;
+
+	void send();
+	void handle(const uint8_t* req);
+	void writeParams(uint8_t stick);
+	bool getParam(uint8_t stick, uint8_t param, int32_t& value);
+	bool setParam(uint8_t stick, uint8_t param, int32_t value);
+
+	uint8_t reply[REPORT_SIZE] = {};
+	bool replyPending = false;
+};
+
+#endif

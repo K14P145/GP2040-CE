@@ -982,6 +982,14 @@ void ConfigUtils::initUnsetPropertiesWithDefaults(Config& config)
     INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, joystick_max_x2, 4095);
     INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, joystick_min_y2, 0);
     INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, joystick_max_y2, 4095);
+    INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, dpad_press_threshold, ANALOG_DPAD_PRESS_THRESHOLD);
+    INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, dpad_release_threshold, ANALOG_DPAD_RELEASE_THRESHOLD);
+    INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, dpad_directions, ANALOG_DPAD_DIRECTIONS);
+    INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, rotation, ANALOG_ROTATION);
+    INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, dpad_press_threshold2, ANALOG_DPAD_PRESS_THRESHOLD);
+    INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, dpad_release_threshold2, ANALOG_DPAD_RELEASE_THRESHOLD);
+    INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, dpad_directions2, ANALOG_DPAD_DIRECTIONS);
+    INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, rotation2, ANALOG_ROTATION);
 
     // addonOptions.turboOptions
     INIT_UNSET_PROPERTY(config.addonOptions.turboOptions, enabled, !!TURBO_ENABLED);

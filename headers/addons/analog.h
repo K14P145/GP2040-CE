@@ -102,26 +102,27 @@
 // Analog Module Name
 #define AnalogName "Analog"
 
-// ---- Stick -> D-pad / keyboard (WASD) options -------------------------------
-// When a stick's mode is set to "D-Pad" (DPAD_MODE_DIGITAL) in the web config,
-// the stick drives the D-pad instead of an analog stick. In Keyboard input mode
-// the D-pad is sent as the keys set in Keyboard Mapping (e.g. W/A/S/D).
-// Travel needed to press a direction (0.0 - 1.0 of full stick travel).
+// ---- Stick -> D-pad / keyboard (WASD) defaults ------------------------------
+// When a stick's mode is "D-Pad / Keyboard" (DPAD_MODE_DIGITAL), the stick
+// drives the D-pad instead of an analog stick. In Keyboard input mode the
+// D-pad is sent as the keys set in Keyboard Mapping (e.g. W/A/S/D).
+// These are the defaults; they are stored per stick and can be changed live
+// from the live tuning page (see liveconfig.h).
+// Percent of travel needed to press a direction.
 #ifndef ANALOG_DPAD_PRESS_THRESHOLD
-#define ANALOG_DPAD_PRESS_THRESHOLD 0.50f
+#define ANALOG_DPAD_PRESS_THRESHOLD 50
 #endif
-// Travel at which the direction is released again (hysteresis, must be < press).
+// Percent of travel at which the direction is released (hysteresis).
 #ifndef ANALOG_DPAD_RELEASE_THRESHOLD
-#define ANALOG_DPAD_RELEASE_THRESHOLD 0.40f
+#define ANALOG_DPAD_RELEASE_THRESHOLD 40
 #endif
 // 8 = allow diagonals (two keys at once), 4 = only up/down/left/right.
 #ifndef ANALOG_DPAD_DIRECTIONS
 #define ANALOG_DPAD_DIRECTIONS 8
 #endif
-// Rotate the whole stick by this many degrees (positive = clockwise).
-// Applies to both analog output and D-pad / keyboard output.
-#ifndef ANALOG_ROTATION_DEGREES
-#define ANALOG_ROTATION_DEGREES 0.0f
+// Stick rotation in tenths of a degree (positive = clockwise).
+#ifndef ANALOG_ROTATION
+#define ANALOG_ROTATION 0
 #endif
 
 #define ADC_COUNT 2
@@ -158,8 +159,28 @@ typedef struct
     bool forced_circularity;
     uint32_t joystick_center_x;
     uint32_t joystick_center_y;
-    uint8_t dpad_state;   // current D-pad mask when used as a D-pad
+    // Stick as D-pad / keyboard
+    uint8_t dpad_state;      // current D-pad mask when used as a D-pad
+    float dpad_press;        // 0.0 - 1.0 of travel
+    float dpad_release;      // 0.0 - 1.0 of travel
+    uint8_t dpad_directions; // 4 or 8
+    // Rotation
+    float rotation_cos;
+    float rotation_sin;
+    // Live view: position after calibration/invert/smoothing, and the output
+    float raw_x;
+    float raw_y;
+    float out_x;
+    float out_y;
 } adc_instance;
+
+// One stick's live state for the tuning page
+struct AnalogLiveStick {
+    bool present;
+    float raw_x, raw_y;   // 0.0 - 1.0, 0.5 = center
+    float out_x, out_y;   // 0.0 - 1.0, 0.5 = center
+    uint8_t dpad;         // D-pad mask in D-pad mode
+};
 
 class AnalogInput : public GPAddon {
 public:
@@ -172,7 +193,16 @@ public:
     virtual void postprocess(bool sent) {}
     virtual void reinit() {}
     virtual std::string name() { return AnalogName; }
+
+    // The loaded analog add-on, or nullptr (for the live tuning interface)
+    static AnalogInput* getActive() { return active; }
+    // Re-reads the tunable options (deadzones, mode, thresholds, rotation...)
+    // from storage without touching pins or calibration. Core 0.
+    void reloadTuning();
+    void getLive(int stick_num, AnalogLiveStick& out) const;
 private:
+    static AnalogInput* active;
+    void loadTuning(int stick_num);
     struct AxisSample {
         uint8_t stick;
         bool xAxis;
@@ -186,8 +216,6 @@ private:
     void processStick(int stick_num, Gamepad *gamepad, uint32_t joystickMax);
     void rotateStick(adc_instance & adc_inst);
     uint8_t stickToDpad(adc_instance & adc_inst);
-    float rotation_cos = 1.0f;
-    float rotation_sin = 0.0f;
     adc_instance adc_pairs[ADC_COUNT];
     float inverse_deadzone_span[ADC_COUNT];
     AxisSample samples[ADC_COUNT * 2];

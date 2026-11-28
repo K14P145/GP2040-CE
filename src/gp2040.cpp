@@ -5,6 +5,7 @@
 #include "helper.h"
 #include "hostlighting.h"
 #include "keyboardinterface.h"
+#include "liveconfig.h"
 #include "lightingreport.h"
 #include "usbfunctionmanager.h"
 #include "system.h"
@@ -174,6 +175,7 @@ void GP2040::setup() {
 	usbFunctions.addFunction(KeyboardInterface::getInstance());
 	usbFunctions.addFunction(LightingReport::getInstance());
 	usbFunctions.addFunction(HostLighting::getInstance());
+	usbFunctions.addFunction(LiveConfig::getInstance());
 	usbFunctions.setup();
 	HostLighting::getInstance().setup(addons.GetAddon(PCF8575AddonName) != nullptr);
 	KeyboardInterface::getInstance().setup();

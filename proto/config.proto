@@ -469,6 +469,16 @@ message AnalogOptions
     optional uint32 joystick_max_x2 = 33;
     optional uint32 joystick_min_y2 = 34;
     optional uint32 joystick_max_y2 = 35;
+
+    // Stick as D-pad / keyboard, and stick rotation (live tuning)
+    optional uint32 dpad_press_threshold = 36;    // percent of travel
+    optional uint32 dpad_release_threshold = 37;  // percent of travel
+    optional uint32 dpad_directions = 38;         // 4 or 8
+    optional int32 rotation = 39;                 // tenths of a degree, + = clockwise
+    optional uint32 dpad_press_threshold2 = 40;
+    optional uint32 dpad_release_threshold2 = 41;
+    optional uint32 dpad_directions2 = 42;
+    optional int32 rotation2 = 43;
 }
 
 message TurboToggleSlot
