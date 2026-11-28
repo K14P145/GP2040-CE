@@ -29,6 +29,7 @@
 #define CMD_REBOOT      0x06
 #define CMD_CALIBRATE   0x07
 #define CMD_PROFILE     0x08
+#define CMD_INPUT_MODE  0x09
 #define REPLY_FLAG      0x80
 
 // Status
@@ -218,6 +219,25 @@ void LiveConfig::handle(const uint8_t* req) {
 			}
 			reply[3] = (uint8_t)ao.active_profile;
 			reply[4] = LIVECONFIG_PROFILE_COUNT;
+			break;
+		}
+		case CMD_INPUT_MODE: {
+			GamepadOptions& go = Storage::getInstance().getGamepadOptions();
+			if (req[2] == 1) {
+				const uint8_t mode = req[3];
+				// Only modes where this interface (and so the tuning page) still works
+				if (mode != INPUT_MODE_XINPUT && mode != INPUT_MODE_KEYBOARD &&
+						mode != INPUT_MODE_GENERIC && mode != INPUT_MODE_SINPUT) {
+					reply[2] = STATUS_BAD_ARG;
+				} else {
+					go.inputMode = (InputMode)mode;
+					go.has_inputMode = true;
+					// Keep the tuning settings with the profile, then save and restart
+					storeActiveProfile();
+					EventManager::getInstance().triggerEvent(new GPStorageSaveEvent(true, true));
+				}
+			}
+			reply[3] = (uint8_t)(req[2] == 1 ? go.inputMode : DriverManager::getInstance().getInputMode());
 			break;
 		}
 		default:

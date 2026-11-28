@@ -37,6 +37,10 @@
 //   0x08 PROFILE     [2] 0 = info, 1 = switch to profile [3] (0..2; loads it and saves)
 //                    -> [3] active profile, [4] profile count
 //
+//   0x09 INPUT_MODE  [2] 0 = get, 1 = set [3] mode and restart (only modes this
+//                    interface works in: XInput 0, Keyboard 3, Generic HID 14, SInput 17)
+//                    -> [3] current mode (the stored one after a set)
+//
 // HELLO also returns [17..20] the stick pins: X1, Y1, X2, Y2 (0xFF = none),
 // and SAVE stores the active settings into the active profile before writing.
 //
@@ -55,7 +59,7 @@
 //      (0 B1 .. 13 A2), byte 2 keyboard key. Setting a GPIO assigns that pin
 //      to the add-on in the pin mapping (and frees the stick's previous pin).
 
-#define LIVECONFIG_PROTOCOL_VERSION 4
+#define LIVECONFIG_PROTOCOL_VERSION 5
 #define LIVECONFIG_PROFILE_COUNT    3
 #define LIVECONFIG_PARAM_COUNT      15
 
