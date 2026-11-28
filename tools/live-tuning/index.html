@@ -47,14 +47,23 @@
   .group { margin-bottom: 18px; }
   .group:last-child { margin-bottom: 0; }
   .group h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; }
-  .row { display: grid; grid-template-columns: 150px 1fr 64px; align-items: center; gap: 10px; padding: 6px 0; }
+  .row { display: grid; grid-template-columns: 130px 1fr 96px; align-items: center; gap: 10px; padding: 6px 0; }
   .row label { font-size: 14px; }
   .row .val { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
-  .row select { font: inherit; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line);
+  .row select, .swrow select { font: inherit; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line);
     background: var(--card); color: var(--ink); grid-column: 2 / 4; }
   input[type=range] { width: 100%; accent-color: var(--accent); }
   input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
-  .hint { font-size: 12px; color: var(--muted); margin: -2px 0 6px 160px; }
+  .hint { font-size: 12px; color: var(--muted); margin: -2px 0 6px 140px; }
+  .num { display: flex; align-items: center; gap: 3px; font-size: 13px; color: var(--muted); justify-content: flex-end; }
+  .num input { width: 66px; font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line);
+    border-radius: 6px; padding: 3px 6px; text-align: right; }
+  .num input:focus { outline: none; border-color: var(--accent); }
+  .swrow { display: flex; gap: 8px; align-items: center; grid-column: 2 / 4; }
+  .swrow select { flex: 1; }
+  .swkey { min-width: 120px; height: 40px; flex-direction: row; gap: 8px; }
+  .swlive { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); color: var(--muted); }
+  .swlive.on { background: var(--accent); border-color: var(--accent); color: #fff; }
   .bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
   .unsaved { color: var(--warn); font-size: 13px; display: none; }
   .unsaved.show { display: inline; }
@@ -130,7 +139,7 @@
         </select></div>
       <div class="row"><label for="p12">旋转角度</label>
         <input type="range" id="p12" data-param="12" min="-450" max="450" step="5">
-        <span class="val" id="v12"></span></div>
+        <span class="num"><input type="number" id="n12" data-for="12" data-scale="10" step="0.1">°</span></div>
       <div class="hint">正数 = 顺时针。用来校正装歪了的摇杆。</div>
     </div>
 
@@ -138,10 +147,10 @@
       <h3>死区</h3>
       <div class="row"><label for="p3">内部死区</label>
         <input type="range" id="p3" data-param="3" min="0" max="50" step="1">
-        <span class="val" id="v3"></span></div>
+        <span class="num"><input type="number" id="n3" data-for="3" data-scale="1" step="1">%</span></div>
       <div class="row"><label for="p4">外部死区</label>
         <input type="range" id="p4" data-param="4" min="50" max="100" step="1">
-        <span class="val" id="v4"></span></div>
+        <span class="num"><input type="number" id="n4" data-for="4" data-scale="1" step="1">%</span></div>
       <div class="row"><label for="p5">强制圆形</label>
         <input type="checkbox" id="p5" data-param="5"><span></span></div>
     </div>
@@ -155,10 +164,10 @@
         </select></div>
       <div class="row"><label for="p9">按下阈值</label>
         <input type="range" id="p9" data-param="9" min="5" max="100" step="1">
-        <span class="val" id="v9"></span></div>
+        <span class="num"><input type="number" id="n9" data-for="9" data-scale="1" step="1">%</span></div>
       <div class="row"><label for="p10">松开阈值</label>
         <input type="range" id="p10" data-param="10" min="1" max="100" step="1">
-        <span class="val" id="v10"></span></div>
+        <span class="num"><input type="number" id="n10" data-for="10" data-scale="1" step="1">%</span></div>
       <div class="hint">松开阈值比按下阈值小一点，可以防止在临界点来回闪。</div>
       <div style="margin-top:10px;font-size:14px">键位 <span class="val" style="font-size:12px">点格子，再按键盘上的键。Esc 取消。</span></div>
       <div class="bind" id="bind">
@@ -176,17 +185,41 @@
       <div class="hint" id="modeHint" style="margin-left:0;color:var(--warn)"></div>
     </div>
 
+    <div class="group" id="swGroup">
+      <h3>摇杆按键（SW） <span class="swlive" id="swLive">未按下</span></h3>
+      <div class="row"><label for="swPin">引脚</label>
+        <div class="swrow">
+          <select id="swPin"></select>
+          <button id="swDetect">自动识别</button>
+        </div></div>
+      <div class="hint" id="swDetectHint">不知道是哪个引脚？点"自动识别"，然后按一下摇杆。</div>
+      <div class="row"><label for="swButton">手柄模式下</label>
+        <select id="swButton">
+          <option value="0">A（B1）</option><option value="1">B（B2）</option>
+          <option value="2">X（B3）</option><option value="3">Y（B4）</option>
+          <option value="4">LB（L1）</option><option value="5">RB（R1）</option>
+          <option value="6">LT（L2）</option><option value="7">RT（R2）</option>
+          <option value="8">Back / Select（S1）</option><option value="9">Start（S2）</option>
+          <option value="10">左摇杆按下 LS（L3）</option><option value="11">右摇杆按下 RS（R3）</option>
+          <option value="12">Guide / Home（A1）</option><option value="13">截图 Capture（A2）</option>
+        </select></div>
+      <div class="row"><label>键盘模式下</label>
+        <div class="swrow"><div class="bind" style="margin:0;display:block"><div class="cell swkey" id="swKey"><span class="clear">×</span><span class="k"></span></div></div>
+        <span class="val" style="font-size:12px">点一下，再按键盘上的键</span></div></div>
+      <div class="hint" style="margin-left:0">设置引脚后，这个引脚原来在网页配置 Pin Mapping 里的功能会被取代。之后"按住它插线进网页配置"就不能用了，请用下面的"重启进入网页配置"按钮。</div>
+    </div>
+
     <details class="adv">
       <summary>高级设置</summary>
       <div class="row"><label for="p6">误差率</label>
         <input type="range" id="p6" data-param="6" min="500" max="1000" step="5">
-        <span class="val" id="v6"></span></div>
+        <span class="num"><input type="number" id="n6" data-for="6" data-scale="10" step="0.1">%</span></div>
       <div class="hint">摇杆推到边上输出不满，或者斜推和正推不一样时微调。一般保持 100%。</div>
       <div class="row"><label for="p7">开启平滑</label>
         <input type="checkbox" id="p7" data-param="7"><span></span></div>
       <div class="row"><label for="p8">平滑强度</label>
         <input type="range" id="p8" data-param="8" min="10" max="1000" step="10">
-        <span class="val" id="v8"></span></div>
+        <span class="num"><input type="number" id="n8" data-for="8" data-scale="100" step="0.1"></span></div>
       <div class="hint">让输出更稳，但会增加一点点延迟。</div>
     </details>
 
@@ -210,8 +243,8 @@
 (() => {
   const USAGE_PAGE = 0xFF4A;
   const CMD = { HELLO: 1, GET_PARAMS: 2, SET_PARAM: 3, SAVE: 4, GET_LIVE: 5, REBOOT: 6 };
-  const PARAM_COUNT = 14;
-  let inputMode = -1;
+  const PARAM_COUNT = 15;
+  let inputMode = -1, gpioState = 0, detectBase = null;
   const $ = (id) => document.getElementById(id);
 
   let device = null, seq = 0, inflight = null, queue = [], stick = 0, stickCount = 2;
@@ -330,10 +363,11 @@
       const id = +el.dataset.param, v = p[id];
       if (v === undefined) return;
       if (el.type === 'checkbox') el.checked = !!v; else el.value = v;
-      const label = $('v' + id); if (label && fmt[id]) label.textContent = fmt[id](v);
+      showNum(id, v);
     });
     $('dpadGroup').style.opacity = (p[1] === 0) ? 1 : .5;
     renderBind();
+    renderSw();
     document.querySelectorAll('#tabs button').forEach((b) => {
       b.classList.toggle('active', +b.dataset.stick === stick);
       b.disabled = +b.dataset.stick >= stickCount;
@@ -370,7 +404,7 @@
         // Keep release <= press
         wanted[stick + ':10'] = v; sendParam(stick, 10);
       }
-      const label = $('v' + id); if (label && fmt[id]) label.textContent = fmt[id](v);
+      showNum(id, v);
       if (id === 1) $('dpadGroup').style.opacity = (v === 0) ? 1 : .5;
       wanted[stick + ':' + id] = v;
       sendParam(stick, id);
@@ -401,6 +435,74 @@
   };
 
   document.querySelectorAll('#tabs button').forEach((b) => b.onclick = () => { stick = +b.dataset.stick; fillControls(); });
+
+  // ---- number boxes next to sliders ----
+  function showNum(id, v) {
+    const n = $('n' + id);
+    if (!n || document.activeElement === n) return;
+    const sc = +n.dataset.scale;
+    n.value = sc === 1 ? v : (v / sc).toFixed(1);
+  }
+  document.querySelectorAll('input[type=number][data-for]').forEach((n) => {
+    const id = +n.dataset.for, sc = +n.dataset.scale, slider = $('p' + id);
+    n.min = (+slider.min / sc); n.max = (+slider.max / sc);
+    const commit = () => {
+      let v = Math.round(parseFloat(n.value) * sc);
+      if (isNaN(v)) { fillControls(); return; }
+      v = Math.max(+slider.min, Math.min(+slider.max, v));
+      slider.value = v;
+      slider.dispatchEvent(new Event('input'));
+      n.value = sc === 1 ? v : (v / sc).toFixed(1);
+    };
+    n.addEventListener('change', commit);
+    n.addEventListener('keydown', (e) => { if (e.key === 'Enter') { commit(); n.blur(); } });
+  });
+
+  // ---- stick click (SW) ----
+  (() => {
+    const sel = $('swPin');
+    sel.innerHTML = '<option value="255">未设置</option>' +
+      Array.from({ length: 30 }, (_, i) => `<option value="${i}">GPIO ${i}</option>`).join('');
+  })();
+  function getSw() {
+    const v = ((params[stick] || [])[15] || 0) >>> 0;
+    return { pin: v & 0xFF, button: (v >>> 8) & 0xFF, key: (v >>> 16) & 0xFF };
+  }
+  function setSw(sw) {
+    const v = (sw.pin & 0xFF) | ((sw.button & 0xFF) << 8) | ((sw.key & 0xFF) << 16);
+    wanted[stick + ':15'] = v; sendParam(stick, 15);
+  }
+  let swWaiting = false;
+  function renderSw() {
+    const sw = getSw();
+    $('swPin').value = String(sw.pin);
+    $('swButton').value = String(sw.button);
+    const cell = $('swKey'), k = cell.querySelector('.k'), clr = cell.querySelector('.clear');
+    cell.classList.toggle('wait', swWaiting);
+    if (swWaiting) { k.textContent = '按一个键…'; k.className = 'k auto'; clr.classList.remove('has'); }
+    else if (sw.key) { k.textContent = keyName(sw.key); k.className = 'k'; clr.classList.add('has'); }
+    else { k.textContent = '（空）'; k.className = 'k auto'; clr.classList.remove('has'); }
+    $('swGroup').style.opacity = sw.pin === 255 ? .75 : 1;
+  }
+  $('swPin').addEventListener('change', () => { const sw = getSw(); sw.pin = +$('swPin').value; setSw(sw); });
+  $('swButton').addEventListener('change', () => { const sw = getSw(); sw.button = +$('swButton').value; setSw(sw); });
+  $('swKey').addEventListener('click', (e) => {
+    if (e.target.classList.contains('clear')) { const sw = getSw(); sw.key = 0; setSw(sw); return; }
+    swWaiting = !swWaiting; waiting = -1; renderSw(); renderBind();
+  });
+  $('swDetect').addEventListener('click', () => {
+    detectBase = gpioState;
+    $('swDetectHint').textContent = '现在按一下摇杆…（Esc 取消）';
+  });
+  function checkDetect() {
+    if (detectBase === null) return;
+    const fell = (detectBase & ~gpioState) & 0x3FFFFFFF;   // pins that went low
+    if (!fell) return;
+    const pin = 31 - Math.clz32(fell & -fell);
+    detectBase = null;
+    $('swDetectHint').textContent = '识别到 GPIO ' + pin + '，已设置。';
+    const sw = getSw(); sw.pin = pin; setSw(sw);
+  }
 
   // ---- key binding ----
   const HID = {};
@@ -470,11 +572,21 @@
         const k = getKeys(); k[dir] = 0; setKeys(k); return;
       }
       waiting = (waiting === dir) ? -1 : dir;
+      swWaiting = false; renderSw();
       renderBind();
     });
   });
 
   window.addEventListener('keydown', (e) => {
+    if (detectBase !== null && e.code === 'Escape') { detectBase = null; $('swDetectHint').textContent = '已取消。'; return; }
+    if (swWaiting) {
+      e.preventDefault();
+      if (e.code === 'Escape') { swWaiting = false; renderSw(); return; }
+      const id = HID[e.code];
+      if (!id) { notice('这个键暂时不支持，换一个试试。', true); setTimeout(() => notice(''), 2000); return; }
+      swWaiting = false; const sw = getSw(); sw.key = id; setSw(sw); params[stick][15] = (sw.pin | (sw.button << 8) | (id << 16)); renderSw();
+      return;
+    }
     if (waiting < 0) return;
     e.preventDefault();
     if (e.code === 'Escape') { waiting = -1; renderBind(); return; }
@@ -500,11 +612,12 @@
       if (queue.length === 0 && !inflight) {
         try {
           const d = await request(CMD.GET_LIVE);
+          if (d[2] === 0) gpioState = (d[27] | (d[28] << 8) | (d[29] << 16) | (d[30] << 24)) >>> 0;
           if (d[2] === 0) for (let s = 0; s < 2; s++) {
-            const o = 3 + s * 11;
+            const o = 3 + s * 12;
             live[s] = { present: !!d[o], rx: u16(d, o+1) / 65535, ry: u16(d, o+3) / 65535,
               ox: u16(d, o+5) / 65535, oy: u16(d, o+7) / 65535, dpad: d[o+9],
-              sector: d[o+10] === 0xFF ? -1 : d[o+10] };
+              sector: d[o+10] === 0xFF ? -1 : d[o+10], sw: !!d[o+11] };
           }
         } catch (e) { /* ignore a missed frame */ }
       }
@@ -545,6 +658,10 @@
       ctx.fillText('这个摇杆没有设置引脚', c, c);
     }
     drawBindLive(l);
+    const swOn = !!(l && l.sw);
+    $('swLive').classList.toggle('on', swOn);
+    $('swLive').textContent = swOn ? '按下' : '未按下';
+    checkDetect();
     function ring(r) { if (r <= 0) return; ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2); ctx.stroke(); }
     function dot(x, y, r, color) { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }
   }

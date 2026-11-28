@@ -15,6 +15,8 @@
 #include "system.h"
 #include "addons/analog.h"
 #include "drivermanager.h"
+#include "gamepad.h"
+#include "hardware/gpio.h"
 #include "events/GPRestartEvent.h"
 #include "events/GPStorageSaveEvent.h"
 
@@ -48,6 +50,7 @@
 #define P_ROTATION     12
 #define P_KEYS_A       13
 #define P_KEYS_B       14
+#define P_SW           15
 
 static inline void put32(uint8_t* p, int32_t v) {
 	p[0] = (uint8_t)(v & 0xFF);
@@ -154,7 +157,7 @@ void LiveConfig::handle(const uint8_t* req) {
 			for (int i = 0; i < ADC_COUNT; i++) {
 				AnalogLiveStick live;
 				analog->getLive(i, live);
-				uint8_t* p = &reply[3 + i * 11];
+				uint8_t* p = &reply[3 + i * 12];
 				p[0] = live.present ? 1 : 0;
 				put16(&p[1], toU16(live.raw_x));
 				put16(&p[3], toU16(live.raw_y));
@@ -162,7 +165,9 @@ void LiveConfig::handle(const uint8_t* req) {
 				put16(&p[7], toU16(live.out_y));
 				p[9] = live.dpad;
 				p[10] = (live.sector < 0) ? 0xFF : (uint8_t)live.sector;
+				p[11] = live.sw ? 1 : 0;
 			}
+			put32(&reply[3 + ADC_COUNT * 12], (int32_t)gpio_get_all());
 			break;
 		}
 		case CMD_REBOOT: {
@@ -210,6 +215,13 @@ bool LiveConfig::getParam(uint8_t stick, uint8_t param, int32_t& value) {
 		case P_ROTATION:     value = s1 ? o.rotation : o.rotation2; return true;
 		case P_KEYS_A:       value = (int32_t)(s1 ? o.stick_keys_a : o.stick_keys_a2); return true;
 		case P_KEYS_B:       value = (int32_t)(s1 ? o.stick_keys_b : o.stick_keys_b2); return true;
+		case P_SW: {
+			const int32_t pin = s1 ? o.sw_pin : o.sw_pin2;
+			value = (int32_t)(((pin < 0) ? 0xFF : (pin & 0xFF))
+				| (((s1 ? o.sw_button : o.sw_button2) & 0xFF) << 8)
+				| (((s1 ? o.sw_key : o.sw_key2) & 0xFF) << 16));
+			return true;
+		}
 		default: return false;
 	}
 }
@@ -273,7 +285,70 @@ bool LiveConfig::setParam(uint8_t stick, uint8_t param, int32_t v) {
 		case P_KEYS_B:
 			if (s1) SET_OPT(stick_keys_b, (uint32_t)v); else SET_OPT(stick_keys_b2, (uint32_t)v);
 			return true;
+		case P_SW: {
+			const uint8_t pinByte = (uint8_t)(v & 0xFF);
+			const uint32_t button = (uint32_t)((v >> 8) & 0xFF);
+			const uint32_t key = (uint32_t)((v >> 16) & 0xFF);
+			if (button > 13) return false;
+			const int32_t pin = (pinByte == 0xFF) ? -1 : pinByte;
+			if (!assignSwPin(stick, pin)) return false;
+			if (s1) { SET_OPT(sw_button, button); SET_OPT(sw_key, key); }
+			else { SET_OPT(sw_button2, button); SET_OPT(sw_key2, key); }
+			return true;
+		}
 		default:
 			return false;
 	}
+}
+
+// Moves a stick's click to GPIO pin (-1 = none). The pin is taken over from
+// the pin mapping (ASSIGNED_TO_ADDON) so its old button does not fire too,
+// and the stick's previous pin goes back to unassigned.
+bool LiveConfig::assignSwPin(uint8_t stick, int32_t pin) {
+	Storage& storage = Storage::getInstance();
+	AnalogOptions& o = storage.getAddonOptions().analogOptions;
+	GpioMappings& base = storage.getGpioMappings();
+	GpioMappingInfo* functional = storage.getProfilePinMappings();
+	const bool s1 = (stick == 0);
+	const int32_t oldPin = s1 ? o.sw_pin : o.sw_pin2;
+	if (pin == oldPin)
+		return true;
+
+	if (pin >= 0) {
+		if (pin >= (int32_t)NUM_BANK0_GPIOS || pin >= (int32_t)base.pins_count)
+			return false;
+		// Not a stick's analog pin, nor the other stick's click
+		const int32_t used[] = { o.analogAdc1PinX, o.analogAdc1PinY, o.analogAdc2PinX, o.analogAdc2PinY,
+			s1 ? o.sw_pin2 : o.sw_pin };
+		for (int32_t u : used) {
+			if (u == pin)
+				return false;
+		}
+		// Not a pin reserved or owned by another add-on
+		const GpioAction action = base.pins[pin].action;
+		if (action == GpioAction::RESERVED || action == GpioAction::ASSIGNED_TO_ADDON)
+			return false;
+	}
+
+	bool remapped = false;
+	if (oldPin >= 0 && oldPin < (int32_t)base.pins_count &&
+			base.pins[oldPin].action == GpioAction::ASSIGNED_TO_ADDON) {
+		base.pins[oldPin].action = GpioAction::NONE;
+		base.pins[oldPin].has_action = true;
+		functional[oldPin].action = GpioAction::NONE;
+		remapped = true;
+	}
+	if (pin >= 0) {
+		if (base.pins[pin].action != GpioAction::NONE)
+			remapped = true;
+		base.pins[pin].action = GpioAction::ASSIGNED_TO_ADDON;
+		base.pins[pin].has_action = true;
+		functional[pin].action = GpioAction::ASSIGNED_TO_ADDON;
+	}
+	if (s1) SET_OPT(sw_pin, pin); else SET_OPT(sw_pin2, pin);
+
+	// Rebuild the gamepad's pin masks so the pin's old button stops
+	if (remapped)
+		storage.GetGamepad()->reinit();
+	return true;
 }

@@ -83,7 +83,7 @@ bool KeyboardDriver::process(Gamepad * gamepad) {
 
 	// Analog sticks in D-pad mode send their own direction keys
 	if (const AnalogInput* analog = AnalogInput::getActive()) {
-		uint8_t codes[4];
+		uint8_t codes[8];
 		const uint8_t count = analog->getStickKeys(codes, sizeof(codes));
 		for (uint8_t i = 0; i < count; i++) {
 			pressKey(codes[i]);

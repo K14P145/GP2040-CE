@@ -487,6 +487,14 @@ message AnalogOptions
     optional uint32 stick_keys_b = 45;
     optional uint32 stick_keys_a2 = 46;
     optional uint32 stick_keys_b2 = 47;
+
+    // Stick click (SW) handled by the analog add-on
+    optional int32 sw_pin = 48;        // GPIO, -1 = not used
+    optional uint32 sw_button = 49;    // gamepad button bit (0 = B1 ... 13 = A2)
+    optional uint32 sw_key = 50;       // keyboard key (HID code) in Keyboard input mode, 0 = none
+    optional int32 sw_pin2 = 51;
+    optional uint32 sw_button2 = 52;
+    optional uint32 sw_key2 = 53;
 }
 
 message TurboToggleSlot

@@ -994,6 +994,12 @@ void ConfigUtils::initUnsetPropertiesWithDefaults(Config& config)
     INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, stick_keys_b, ANALOG_STICK_KEYS_B);
     INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, stick_keys_a2, ANALOG_STICK_KEYS_A);
     INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, stick_keys_b2, ANALOG_STICK_KEYS_B);
+    INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, sw_pin, -1);
+    INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, sw_button, ANALOG_SW_BUTTON);
+    INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, sw_key, 0);
+    INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, sw_pin2, -1);
+    INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, sw_button2, ANALOG_SW_BUTTON2);
+    INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, sw_key2, 0);
 
     // addonOptions.turboOptions
     INIT_UNSET_PROPERTY(config.addonOptions.turboOptions, enabled, !!TURBO_ENABLED);

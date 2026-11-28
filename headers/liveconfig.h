@@ -26,9 +26,10 @@
 //   0x03 SET_PARAM   [2] stick, [3] parameter, [4..7] int32 value
 //                    -> same data as GET_PARAMS, after the change
 //   0x04 SAVE        -> writes the settings to flash
-//   0x05 GET_LIVE    -> per stick, 11 bytes from [3]: present, raw x, raw y,
+//   0x05 GET_LIVE    -> per stick, 12 bytes from [3]: present, raw x, raw y,
 //                       output x, output y (uint16, 0..65535, 32768 = center),
-//                       D-pad mask, direction (0..7 clockwise from right, 0xFF none)
+//                       D-pad mask, direction (0..7 clockwise from right, 0xFF none),
+//                       stick click pressed; then [27..30] GPIO levels (bit per pin)
 //   0x06 REBOOT      [2] 1 = web config, 2 = BOOTSEL (firmware update), 3 = controller
 //
 // Parameters (per stick):
@@ -42,9 +43,12 @@
 //   12 rotation, tenths of a degree (-450..450, + = clockwise)
 //   13 keys A (HID codes, a byte each: right, down-right, down, down-left)
 //   14 keys B (HID codes, a byte each: left, up-left, up, up-right)
+//   15 stick click (SW): byte 0 GPIO (0xFF none), byte 1 gamepad button bit
+//      (0 B1 .. 13 A2), byte 2 keyboard key. Setting a GPIO assigns that pin
+//      to the add-on in the pin mapping (and frees the stick's previous pin).
 
-#define LIVECONFIG_PROTOCOL_VERSION 2
-#define LIVECONFIG_PARAM_COUNT      14
+#define LIVECONFIG_PROTOCOL_VERSION 3
+#define LIVECONFIG_PARAM_COUNT      15
 
 // XInput mode: OFF, ON or AUTO (AUTO = PC only; consoles keep the stock identity)
 #ifndef LIVECONFIG_XINPUT_SETTING
@@ -97,6 +101,7 @@ private:
 	void writeParams(uint8_t stick);
 	bool getParam(uint8_t stick, uint8_t param, int32_t& value);
 	bool setParam(uint8_t stick, uint8_t param, int32_t value);
+	bool assignSwPin(uint8_t stick, int32_t pin);
 
 	uint8_t reply[REPORT_SIZE] = {};
 	bool replyPending = false;

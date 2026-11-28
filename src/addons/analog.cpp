@@ -6,6 +6,8 @@
 #include "storagemanager.h"
 #include "drivermanager.h"
 #include "pico/platform.h"
+#include "hardware/gpio.h"
+#include "pico/time.h"
 
 #include <algorithm>
 #include <math.h>
@@ -93,11 +95,58 @@ void AnalogInput::loadTuning(int i) {
         s.keys[k + 4] = (uint8_t)((kb >> (8 * k)) & 0xFF);
     }
 
+    // Stick click (SW)
+    const int32_t swPin = first ? o.sw_pin : o.sw_pin2;
+    s.sw_button = (uint8_t)std::min<uint32_t>(first ? o.sw_button : o.sw_button2, 13);
+    s.sw_key = (uint8_t)((first ? o.sw_key : o.sw_key2) & 0xFF);
+    if (swPin != s.sw_pin) {
+        s.sw_pin = (swPin >= 0 && swPin < (int32_t)NUM_BANK0_GPIOS) ? swPin : -1;
+        s.sw_pressed = false;
+        s.sw_raw = false;
+        setupSwPin(i);
+    }
+
     // Rotation, tenths of a degree
     int32_t tenths = std::clamp<int32_t>(first ? o.rotation : o.rotation2, -450, 450);
     const float rad = (tenths / 10.0f) * (float)M_PI / 180.0f;
     s.rotation_cos = cosf(rad);
     s.rotation_sin = sinf(rad);
+}
+
+void AnalogInput::setupSwPin(int i) {
+    const int32_t pin = adc_pairs[i].sw_pin;
+    if (pin < 0) {
+        return;
+    }
+    gpio_init(pin);
+    gpio_set_dir(pin, GPIO_IN);
+    gpio_pull_up(pin);
+}
+
+void AnalogInput::reinit() {
+    // A profile change re-initialises the standard GPIO; keep the SW pins set up
+    for (int i = 0; i < ADC_COUNT; i++) {
+        setupSwPin(i);
+    }
+}
+
+// Debounced stick click. Pressed = pin pulled low.
+void __not_in_flash_func(AnalogInput::readSw)(adc_instance & s, Gamepad * gamepad) {
+    if (s.sw_pin < 0) {
+        return;
+    }
+    const bool raw = !gpio_get(s.sw_pin);
+    const uint32_t now = to_ms_since_boot(get_absolute_time());
+    if (raw != s.sw_raw) {
+        s.sw_raw = raw;
+        s.sw_changed_ms = now;
+    } else if (raw != s.sw_pressed && (now - s.sw_changed_ms) >= ANALOG_SW_DEBOUNCE_MS) {
+        s.sw_pressed = raw;
+    }
+    // In Keyboard input mode the click sends its key (getStickKeys)
+    if (s.sw_pressed && !keyboard_mode) {
+        gamepad->state.buttons |= (1U << s.sw_button);
+    }
 }
 
 void AnalogInput::reloadTuning() {
@@ -119,6 +168,7 @@ void AnalogInput::getLive(int stick_num, AnalogLiveStick& out) const {
     out.out_y = s.out_y;
     out.dpad = s.dpad_state;
     out.sector = s.sector;
+    out.sw = s.sw_pressed;
 }
 
 uint8_t AnalogInput::getStickKeys(uint8_t* codes, uint8_t max) const {
@@ -128,6 +178,9 @@ uint8_t AnalogInput::getStickKeys(uint8_t* codes, uint8_t max) const {
     }
     for (int i = 0; i < ADC_COUNT; i++) {
         const adc_instance& s = adc_pairs[i];
+        if (s.sw_pressed && s.sw_key != 0 && n < max) {
+            codes[n++] = s.sw_key;
+        }
         if (s.analog_dpad != DpadMode::DPAD_MODE_DIGITAL || s.sector < 0) {
             continue;
         }
@@ -196,6 +249,10 @@ void AnalogInput::setup() {
         adc_pairs[i].ema_option = false;
         adc_pairs[i].dpad_state = 0;
         adc_pairs[i].sector = -1;
+        adc_pairs[i].sw_pin = -2;   // forces loadTuning to set the pin up
+        adc_pairs[i].sw_pressed = false;
+        adc_pairs[i].sw_raw = false;
+        adc_pairs[i].sw_changed_ms = 0;
         adc_pairs[i].raw_x = adc_pairs[i].raw_y = ANALOG_CENTER;
         adc_pairs[i].out_x = adc_pairs[i].out_y = ANALOG_CENTER;
         loadTuning(i);
@@ -284,6 +341,9 @@ void __not_in_flash_func(AnalogInput::process)() {
     Gamepad *gamepad = Storage::getInstance().GetGamepad();
     // The input mode is set after the add-ons load, so it is read here
     keyboard_mode = (DriverManager::getInstance().getInputMode() == INPUT_MODE_KEYBOARD);
+    for (int i = 0; i < ADC_COUNT; i++) {
+        readSw(adc_pairs[i], gamepad);
+    }
     if (DriverManager::getInstance().getDriver() != nullptr) {
         joystickMid = DriverManager::getInstance().getDriver()->GetJoystickMidValue();
         joystickMax = joystickMid * 2; // 0x8000 mid must be 0x10000 max, but we reduce by 1 if we're maxed out

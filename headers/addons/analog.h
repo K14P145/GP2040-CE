@@ -133,6 +133,14 @@
 #ifndef ANALOG_STICK_KEYS_B
 #define ANALOG_STICK_KEYS_B 0x001A0004
 #endif
+// Stick click (SW) default gamepad buttons: bit index, 10 = L3, 11 = R3
+#ifndef ANALOG_SW_BUTTON
+#define ANALOG_SW_BUTTON 10
+#endif
+#ifndef ANALOG_SW_BUTTON2
+#define ANALOG_SW_BUTTON2 11
+#endif
+#define ANALOG_SW_DEBOUNCE_MS 5
 
 #define ADC_COUNT 2
 
@@ -175,6 +183,13 @@ typedef struct
     uint8_t dpad_directions; // 4 or 8
     int8_t sector;           // direction pressed: 0 right .. 7 up-right (clockwise), -1 none
     uint8_t keys[8];         // keyboard key per direction (Keyboard input mode)
+    // Stick click (SW)
+    int32_t sw_pin;          // GPIO, -1 = none
+    uint8_t sw_button;       // gamepad button bit
+    uint8_t sw_key;          // keyboard key
+    bool sw_pressed;         // debounced
+    bool sw_raw;
+    uint32_t sw_changed_ms;
     // Rotation
     float rotation_cos;
     float rotation_sin;
@@ -192,6 +207,7 @@ struct AnalogLiveStick {
     float out_x, out_y;   // 0.0 - 1.0, 0.5 = center
     uint8_t dpad;         // D-pad mask in D-pad mode
     int8_t sector;        // direction pressed, 0..7 clockwise from right, -1 none
+    bool sw;              // stick click pressed
 };
 
 class AnalogInput : public GPAddon {
@@ -203,7 +219,7 @@ public:
     virtual void process();     // Analog Process
     virtual void preprocess() {}
     virtual void postprocess(bool sent) {}
-    virtual void reinit() {}
+    virtual void reinit();
     virtual std::string name() { return AnalogName; }
 
     // The loaded analog add-on, or nullptr (for the live tuning interface)
@@ -219,6 +235,8 @@ private:
     static AnalogInput* active;
     bool keyboard_mode = false;  // Keyboard input mode: sticks send their own keys
     void loadTuning(int stick_num);
+    void setupSwPin(int stick_num);
+    void readSw(adc_instance & stick, Gamepad * gamepad);
     struct AxisSample {
         uint8_t stick;
         bool xAxis;
