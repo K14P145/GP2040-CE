@@ -223,7 +223,7 @@
   }
 
   function onReport(e) {
-    const d = new Uint8Array(e.data.buffer);
+    const d = new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength);
     if (!inflight || d[1] !== inflight.seq || d[0] !== (inflight.cmd | 0x80)) return;
     clearTimeout(inflight.timer);
     const j = inflight; inflight = null;
