@@ -89,8 +89,12 @@
   .bind .cell.wait { border: 2px dashed var(--accent); }
   .bind .cell.center { cursor: default; border-style: dashed; color: var(--muted); font-size: 12px; }
   .bind .cell.off { visibility: hidden; }
-  .bind .clear { position: absolute; top: 2px; right: 6px; font-size: 13px; color: var(--muted); display: none; }
-  .bind .cell:hover .clear.has { display: block; }
+  .bind .clear { position: absolute; top: 3px; right: 4px; font-size: 13px; line-height: 1; padding: 2px 6px;
+    border-radius: 5px; border: 1px solid var(--line); background: var(--card); color: var(--muted); display: none; }
+  .bind .clear:hover { border-color: var(--accent); color: var(--accent); }
+  .bind .clear.has { display: block; }
+  .bind .cell.ro { cursor: default; border-style: dashed; }
+  .bind .cell.ro:hover { border-color: var(--line); }
   details.adv { border-top: 1px solid var(--line); padding-top: 12px; margin-bottom: 18px; }
   details.adv summary { cursor: pointer; font-size: 13px; text-transform: uppercase; letter-spacing: .04em;
     color: var(--muted); margin-bottom: 8px; }
@@ -159,8 +163,8 @@
       <h3>十字键 / 键盘模式</h3>
       <div class="row"><label for="p11">方向数</label>
         <select id="p11" data-param="11">
-          <option value="8">8 方向</option>
-          <option value="4">4 方向（只有上下左右，更容易按准）</option>
+          <option value="8">8 方向（斜推默认同时按两个键，也可以单独设键）</option>
+          <option value="4">4 方向（只按一个键，不会两个键一起按）</option>
         </select></div>
       <div class="row"><label for="p9">按下阈值</label>
         <input type="range" id="p9" data-param="9" min="5" max="100" step="1">
@@ -171,17 +175,17 @@
       <div class="hint">松开阈值比按下阈值小一点，可以防止在临界点来回闪。</div>
       <div style="margin-top:10px;font-size:14px">键位 <span class="val" style="font-size:12px">点格子，再按键盘上的键。Esc 取消。</span></div>
       <div class="bind" id="bind">
-        <div class="cell" data-dir="5"><span class="clear">×</span><span class="arrow">↖ 左上</span><span class="k"></span></div>
-        <div class="cell" data-dir="6"><span class="clear">×</span><span class="arrow">↑ 上</span><span class="k"></span></div>
-        <div class="cell" data-dir="7"><span class="clear">×</span><span class="arrow">↗ 右上</span><span class="k"></span></div>
-        <div class="cell" data-dir="4"><span class="clear">×</span><span class="arrow">← 左</span><span class="k"></span></div>
+        <div class="cell" data-dir="5"><span class="clear" title="恢复默认">×</span><span class="arrow">↖ 左上</span><span class="k"></span></div>
+        <div class="cell" data-dir="6"><span class="clear" title="恢复默认">×</span><span class="arrow">↑ 上</span><span class="k"></span></div>
+        <div class="cell" data-dir="7"><span class="clear" title="恢复默认">×</span><span class="arrow">↗ 右上</span><span class="k"></span></div>
+        <div class="cell" data-dir="4"><span class="clear" title="恢复默认">×</span><span class="arrow">← 左</span><span class="k"></span></div>
         <div class="cell center">摇杆</div>
-        <div class="cell" data-dir="0"><span class="clear">×</span><span class="arrow">→ 右</span><span class="k"></span></div>
-        <div class="cell" data-dir="3"><span class="clear">×</span><span class="arrow">↙ 左下</span><span class="k"></span></div>
-        <div class="cell" data-dir="2"><span class="clear">×</span><span class="arrow">↓ 下</span><span class="k"></span></div>
-        <div class="cell" data-dir="1"><span class="clear">×</span><span class="arrow">↘ 右下</span><span class="k"></span></div>
+        <div class="cell" data-dir="0"><span class="clear" title="恢复默认">×</span><span class="arrow">→ 右</span><span class="k"></span></div>
+        <div class="cell" data-dir="3"><span class="clear" title="恢复默认">×</span><span class="arrow">↙ 左下</span><span class="k"></span></div>
+        <div class="cell" data-dir="2"><span class="clear" title="恢复默认">×</span><span class="arrow">↓ 下</span><span class="k"></span></div>
+        <div class="cell" data-dir="1"><span class="clear" title="恢复默认">×</span><span class="arrow">↘ 右下</span><span class="k"></span></div>
       </div>
-      <div class="hint" style="margin-left:0">斜方向留空 = 同时按相邻的两个键（比如右上 = W+D）。键位只在<b>键盘模式</b>下生效；其他模式下摇杆当十字键用。</div>
+      <div class="hint" style="margin-left:0">斜方向默认是同时按相邻的两个键（比如左上 = W+A）。给斜方向设了键以后，点格子右上角的 <b>×</b> 就能恢复成两个键一起按；上下左右点 × 会恢复成 W/S/A/D。键位只在<b>键盘模式</b>下生效；其他模式下摇杆当十字键用。</div>
       <div class="hint" id="modeHint" style="margin-left:0;color:var(--warn)"></div>
     </div>
 
@@ -204,7 +208,7 @@
           <option value="12">Guide / Home（A1）</option><option value="13">截图 Capture（A2）</option>
         </select></div>
       <div class="row"><label>键盘模式下</label>
-        <div class="swrow"><div class="bind" style="margin:0;display:block"><div class="cell swkey" id="swKey"><span class="clear">×</span><span class="k"></span></div></div>
+        <div class="swrow"><div class="bind" style="margin:0;display:block"><div class="cell swkey" id="swKey"><span class="clear" title="恢复默认">×</span><span class="k"></span></div></div>
         <span class="val" style="font-size:12px">点一下，再按键盘上的键</span></div></div>
       <div class="hint" style="margin-left:0">设置引脚后，这个引脚原来在网页配置 Pin Mapping 里的功能会被取代。之后"按住它插线进网页配置"就不能用了，请用下面的"重启进入网页配置"按钮。</div>
     </div>
@@ -539,6 +543,8 @@
     params[stick][13] = a | 0; params[stick][14] = b | 0;
     renderBind();
   }
+  const DEFAULT_KEYS = [0x07, 0, 0x16, 0, 0x04, 0, 0x1A, 0];   // D, -, S, -, A, -, W, -
+  const dirMode = () => (params[stick] || [])[11];
   function effective(k, dir) {
     if (k[dir]) return [k[dir]];
     if (dir & 1) return [k[dir - 1], k[(dir + 1) & 7]].filter(Boolean);
@@ -547,17 +553,22 @@
 
   let waiting = -1;
   function renderBind() {
-    const k = getKeys(), four = (params[stick] || [])[11] === 4;
+    const k = getKeys(), mode = dirMode();
     document.querySelectorAll('#bind .cell[data-dir]').forEach((cell) => {
       const dir = +cell.dataset.dir, el = cell.querySelector('.k'), clr = cell.querySelector('.clear');
-      cell.classList.toggle('off', four && (dir & 1) === 1);
+      const diag = (dir & 1) === 1;
+      cell.classList.toggle('off', mode === 4 && diag);
       cell.classList.toggle('wait', waiting === dir);
       if (waiting === dir) { el.textContent = '按一个键…'; el.className = 'k auto'; clr.classList.remove('has'); return; }
-      if (k[dir]) { el.textContent = keyName(k[dir]); el.className = 'k'; clr.classList.add('has'); }
-      else {
-        const e = effective(k, dir);
-        el.textContent = (dir & 1) && e.length ? e.map(keyName).join('+') : '（空）';
-        el.className = 'k auto'; clr.classList.remove('has');
+      const e = effective(k, dir);
+      const custom = diag ? !!k[dir] : (k[dir] !== DEFAULT_KEYS[dir]);
+      clr.classList.toggle('has', custom);
+      if (diag && !k[dir]) {
+        el.textContent = e.length ? e.map(keyName).join('+') : '（空）';
+        el.className = 'k auto';
+      } else {
+        el.textContent = k[dir] ? keyName(k[dir]) : '（空）';
+        el.className = k[dir] ? 'k' : 'k auto';
       }
     });
     const h = $('modeHint');
@@ -569,8 +580,10 @@
     cell.addEventListener('click', (e) => {
       const dir = +cell.dataset.dir;
       if (e.target.classList.contains('clear')) {
-        const k = getKeys(); k[dir] = 0; setKeys(k); return;
+        // Diagonal: back to the two-key combo. Up/down/left/right: back to W/S/A/D.
+        const k = getKeys(); k[dir] = DEFAULT_KEYS[dir]; setKeys(k); return;
       }
+
       waiting = (waiting === dir) ? -1 : dir;
       swWaiting = false; renderSw();
       renderBind();
