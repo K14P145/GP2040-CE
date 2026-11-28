@@ -16,6 +16,7 @@ import { useRememberedTab } from '../Hooks/useRememberedTab';
 const ANALOG_STICK_MODES = [
 	{ label: 'Left Analog', value: 1 },
 	{ label: 'Right Analog', value: 2 },
+	{ label: 'D-Pad / Keyboard (WASD)', value: 0 },
 ];
 
 const INVERT_MODES = [

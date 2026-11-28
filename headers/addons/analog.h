@@ -102,6 +102,28 @@
 // Analog Module Name
 #define AnalogName "Analog"
 
+// ---- Stick -> D-pad / keyboard (WASD) options -------------------------------
+// When a stick's mode is set to "D-Pad" (DPAD_MODE_DIGITAL) in the web config,
+// the stick drives the D-pad instead of an analog stick. In Keyboard input mode
+// the D-pad is sent as the keys set in Keyboard Mapping (e.g. W/A/S/D).
+// Travel needed to press a direction (0.0 - 1.0 of full stick travel).
+#ifndef ANALOG_DPAD_PRESS_THRESHOLD
+#define ANALOG_DPAD_PRESS_THRESHOLD 0.50f
+#endif
+// Travel at which the direction is released again (hysteresis, must be < press).
+#ifndef ANALOG_DPAD_RELEASE_THRESHOLD
+#define ANALOG_DPAD_RELEASE_THRESHOLD 0.40f
+#endif
+// 8 = allow diagonals (two keys at once), 4 = only up/down/left/right.
+#ifndef ANALOG_DPAD_DIRECTIONS
+#define ANALOG_DPAD_DIRECTIONS 8
+#endif
+// Rotate the whole stick by this many degrees (positive = clockwise).
+// Applies to both analog output and D-pad / keyboard output.
+#ifndef ANALOG_ROTATION_DEGREES
+#define ANALOG_ROTATION_DEGREES 0.0f
+#endif
+
 #define ADC_COUNT 2
 
 typedef struct
@@ -136,6 +158,7 @@ typedef struct
     bool forced_circularity;
     uint32_t joystick_center_x;
     uint32_t joystick_center_y;
+    uint8_t dpad_state;   // current D-pad mask when used as a D-pad
 } adc_instance;
 
 class AnalogInput : public GPAddon {
@@ -161,6 +184,10 @@ private:
     float magnitudeCalculation(int stick_num, adc_instance & adc_inst);
     void radialDeadzone(int stick_num, adc_instance & adc_inst);
     void processStick(int stick_num, Gamepad *gamepad, uint32_t joystickMax);
+    void rotateStick(adc_instance & adc_inst);
+    uint8_t stickToDpad(adc_instance & adc_inst);
+    float rotation_cos = 1.0f;
+    float rotation_sin = 0.0f;
     adc_instance adc_pairs[ADC_COUNT];
     float inverse_deadzone_span[ADC_COUNT];
     AxisSample samples[ADC_COUNT * 2];

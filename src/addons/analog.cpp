@@ -81,6 +81,11 @@ void AnalogInput::setup() {
     adc_pairs[1].y_max = analogOptions.joystick_max_y2;
     
 
+    // Stick rotation (degrees, positive = clockwise as seen from above)
+    const float rotation = ANALOG_ROTATION_DEGREES * (float)M_PI / 180.0f;
+    rotation_cos = cosf(rotation);
+    rotation_sin = sinf(rotation);
+
     // Setup defaults and helpers
     sampleCount = 0;
     for (int i = 0; i < ADC_COUNT; i++) {
@@ -107,6 +112,7 @@ void AnalogInput::setup() {
         adc_pairs[i].y_ema_initialized = false;
         adc_pairs[i].x_ema = ANALOG_CENTER;
         adc_pairs[i].y_ema = ANALOG_CENTER;
+        adc_pairs[i].dpad_state = 0;
         const float strength = adc_pairs[i].ema_smoothing;
         adc_pairs[i].ema_option &= strength > 0.0f && strength <= 10.0f;
         adc_pairs[i].ema_smoothing = adc_pairs[i].ema_option ? powf(10.0f, -0.5f * strength) : 0.0f;
@@ -142,12 +148,20 @@ void AnalogInput::setup() {
 void __force_inline AnalogInput::processStick(
         int stick_num, Gamepad *gamepad, uint32_t joystickMax) {
     adc_instance &stick = adc_pairs[stick_num];
+    rotateStick(stick);
     stick.xy_magnitude = magnitudeCalculation(stick_num, stick);
     if (stick.xy_magnitude <= stick.in_deadzone) {
         stick.x_value = ANALOG_CENTER;
         stick.y_value = ANALOG_CENTER;
     } else {
         radialDeadzone(stick_num, stick);
+    }
+
+    // D-pad / keyboard mode: turn the stick direction into D-pad presses.
+    if (stick.analog_dpad == DpadMode::DPAD_MODE_DIGITAL) {
+        stick.dpad_state = stickToDpad(stick);
+        gamepad->state.dpad |= stick.dpad_state;
+        return;
     }
 
     if (stick.x_value == ANALOG_CENTER && stick.y_value == ANALOG_CENTER) {
@@ -254,4 +268,55 @@ void __not_in_flash_func(AnalogInput::radialDeadzone)(int stick_num, adc_instanc
     adc_inst.y_value = (adc_inst.y_magnitude * scaling_factor) + ANALOG_CENTER;
     adc_inst.x_value = std::clamp(adc_inst.x_value, ANALOG_MINIMUM, ANALOG_MAX);
     adc_inst.y_value = std::clamp(adc_inst.y_value, ANALOG_MINIMUM, ANALOG_MAX);
+}
+
+// Rotate the raw stick position around the center (before deadzones).
+void __not_in_flash_func(AnalogInput::rotateStick)(adc_instance & adc_inst) {
+    if (rotation_sin == 0.0f) {
+        return;
+    }
+    // Screen coordinates: +x right, +y down, so this rotates clockwise for positive angles.
+    const float dx = adc_inst.x_value - ANALOG_CENTER;
+    const float dy = adc_inst.y_value - ANALOG_CENTER;
+    adc_inst.x_value = std::clamp(ANALOG_CENTER + dx * rotation_cos - dy * rotation_sin, ANALOG_MINIMUM, ANALOG_MAX);
+    adc_inst.y_value = std::clamp(ANALOG_CENTER + dx * rotation_sin + dy * rotation_cos, ANALOG_MINIMUM, ANALOG_MAX);
+}
+
+// Convert the (deadzone-processed) stick position to a D-pad mask.
+// Uses angle sectors so diagonals need a real diagonal push, plus hysteresis on
+// the travel so a key does not flicker when the stick sits near the threshold.
+uint8_t __not_in_flash_func(AnalogInput::stickToDpad)(adc_instance & adc_inst) {
+    const float dx = adc_inst.x_value - ANALOG_CENTER;   // -0.5 .. 0.5, + = right
+    const float dy = adc_inst.y_value - ANALOG_CENTER;   // -0.5 .. 0.5, + = down
+    const float travel = std::sqrt(dx * dx + dy * dy) / ANALOG_CENTER;  // 0 .. ~1
+
+    const float threshold = adc_inst.dpad_state ? ANALOG_DPAD_RELEASE_THRESHOLD : ANALOG_DPAD_PRESS_THRESHOLD;
+    if (travel < threshold) {
+        return 0;
+    }
+
+    // Angle in degrees, 0 = right, 90 = down (screen coordinates)
+    float angle = atan2f(dy, dx) * 180.0f / (float)M_PI;
+    if (angle < 0.0f) angle += 360.0f;
+
+    static const uint8_t dirs8[8] = {
+        GAMEPAD_MASK_RIGHT,
+        GAMEPAD_MASK_RIGHT | GAMEPAD_MASK_DOWN,
+        GAMEPAD_MASK_DOWN,
+        GAMEPAD_MASK_DOWN | GAMEPAD_MASK_LEFT,
+        GAMEPAD_MASK_LEFT,
+        GAMEPAD_MASK_LEFT | GAMEPAD_MASK_UP,
+        GAMEPAD_MASK_UP,
+        GAMEPAD_MASK_UP | GAMEPAD_MASK_RIGHT,
+    };
+    static const uint8_t dirs4[4] = {
+        GAMEPAD_MASK_RIGHT, GAMEPAD_MASK_DOWN, GAMEPAD_MASK_LEFT, GAMEPAD_MASK_UP,
+    };
+
+    if (ANALOG_DPAD_DIRECTIONS == 4) {
+        int sector = (int)((angle + 45.0f) / 90.0f) % 4;
+        return dirs4[sector];
+    }
+    int sector = (int)((angle + 22.5f) / 45.0f) % 8;
+    return dirs8[sector];
 }
