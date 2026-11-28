@@ -431,6 +431,33 @@ message OnBoardLedOptions
     optional bool enabled = 2;
 }
 
+// One stick's settings in a stored profile (calibration and pins are not part of it)
+message AnalogStickProfile
+{
+    optional DpadMode mode = 1;
+    optional InvertMode invert = 2;
+    optional uint32 inner_deadzone = 3;
+    optional uint32 outer_deadzone = 4;
+    optional bool forced_circularity = 5;
+    optional uint32 analog_error = 6;
+    optional bool smoothing = 7;
+    optional float smoothing_factor = 8;
+    optional uint32 dpad_press_threshold = 9;
+    optional uint32 dpad_release_threshold = 10;
+    optional uint32 dpad_directions = 11;
+    optional int32 rotation = 12;
+    optional uint32 keys_a = 13;
+    optional uint32 keys_b = 14;
+    optional uint32 sw_button = 15;
+    optional uint32 sw_key = 16;
+}
+
+message AnalogProfile
+{
+    optional AnalogStickProfile stick1 = 1;
+    optional AnalogStickProfile stick2 = 2;
+}
+
 message AnalogOptions
 {
     optional bool enabled = 1;
@@ -495,6 +522,10 @@ message AnalogOptions
     optional int32 sw_pin2 = 51;
     optional uint32 sw_button2 = 52;
     optional uint32 sw_key2 = 53;
+
+    // Stored setting profiles (live tuning); the fields above are the active one
+    repeated AnalogProfile profiles = 54 [(nanopb).max_count = 3];
+    optional uint32 active_profile = 55;
 }
 
 message TurboToggleSlot

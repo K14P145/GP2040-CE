@@ -71,6 +71,9 @@
     background: var(--accent-soft); font-size: 14px; display: none; }
   .notice.show { display: block; }
   .notice.bad { background: #fde8e8; color: #8a1f1f; }
+  .profiles { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-right: 8px; }
+  .profiles button { width: 36px; padding: 6px 0; }
+  .profiles button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
   .tabs { display: flex; gap: 6px; margin-bottom: 14px; }
   .tabs button.active { background: var(--accent-soft); border-color: var(--accent); }
   .disabled-area { opacity: .45; pointer-events: none; }
@@ -105,6 +108,10 @@
 <body>
 <header>
   <h1>摇杆实时调参<small>Live Tuning · GP2040-CE</small></h1>
+  <div class="profiles" id="profiles" style="display:none">
+    <span>配置</span>
+    <button data-p="0">1</button><button data-p="1">2</button><button data-p="2">3</button>
+  </div>
   <span class="status"><span class="dot" id="dot"></span><span id="statusText">未连接</span></span>
   <button class="primary" id="connectBtn">连接手柄</button>
 </header>
@@ -149,6 +156,7 @@
           <option value="2">右摇杆</option>
           <option value="0">十字键 / 键盘</option>
         </select></div>
+      <div class="hint" id="pinsHint" style="margin-top:-2px"></div>
       <div class="row"><label for="p2">反转</label>
         <select id="p2" data-param="2">
           <option value="0">不反转</option>
@@ -245,6 +253,7 @@
     <div class="group">
       <div class="bar">
         <button class="primary" id="saveBtn">保存到手柄</button>
+        <span class="val" id="saveTo" style="font-size:12px"></span>
         <span class="unsaved" id="unsaved">有未保存的修改（改动已生效，但拔线后会丢失）</span>
       </div>
     </div>
@@ -261,9 +270,9 @@
 <script>
 (() => {
   const USAGE_PAGE = 0xFF4A;
-  const CMD = { HELLO: 1, GET_PARAMS: 2, SET_PARAM: 3, SAVE: 4, GET_LIVE: 5, REBOOT: 6, CALIBRATE: 7 };
+  const CMD = { HELLO: 1, GET_PARAMS: 2, SET_PARAM: 3, SAVE: 4, GET_LIVE: 5, REBOOT: 6, CALIBRATE: 7, PROFILE: 8 };
   const PARAM_COUNT = 15;
-  let inputMode = -1, gpioState = 0, detectBase = null;
+  let inputMode = -1, gpioState = 0, detectBase = null, pins = [255, 255, 255, 255], profile = -1, protocol = 0;
   const $ = (id) => document.getElementById(id);
 
   let device = null, seq = 0, inflight = null, queue = [], stick = 0, stickCount = 2;
@@ -340,10 +349,18 @@
     device.addEventListener('inputreport', onReport);
     const hello = await request(CMD.HELLO);
     stickCount = hello[4] || 2;
-    inputMode = hello[3] >= 2 ? hello[16] : -1;
+    protocol = hello[3];
+    inputMode = protocol >= 2 ? hello[16] : -1;
+    if (protocol >= 4) pins = [hello[17], hello[18], hello[19], hello[20]];
+    if (protocol < 4) notice('手柄上的固件比这个网页旧，请先更新固件（点"进入固件升级模式"）。', true);
     if (!hello[5]) notice('已连接，但手柄上没有开启模拟摇杆插件（Add-ons → Analog）。请先在网页配置里开启。', true);
     else notice('');
     for (let s = 0; s < stickCount; s++) readParams(await request(CMD.GET_PARAMS, [s]));
+    if (protocol >= 4) {
+      const pr = await request(CMD.PROFILE, [0]);
+      profile = pr[3];
+      $('profiles').style.display = 'flex';
+    }
     $('dot').classList.add('on');
     $('statusText').textContent = '已连接：' + (device.productName || '手柄');
     $('connectBtn').textContent = '已连接';
@@ -387,6 +404,7 @@
     $('dpadGroup').style.opacity = (p[1] === 0) ? 1 : .5;
     renderBind();
     renderSw();
+    renderProfile();
     document.querySelectorAll('#tabs button').forEach((b) => {
       b.classList.toggle('active', +b.dataset.stick === stick);
       b.disabled = +b.dataset.stick >= stickCount;
@@ -437,7 +455,7 @@
     try {
       await request(CMD.SAVE);
       dirty = false; $('unsaved').classList.remove('show');
-      notice('已保存到手柄。');
+      notice(profile >= 0 ? '已保存到配置 ' + (profile + 1) + '。' : '已保存到手柄。');
       setTimeout(() => notice(''), 2000);
     } catch (e) { notice('保存失败：' + e.message, true); }
   };
@@ -454,6 +472,30 @@
   };
 
   document.querySelectorAll('#tabs button').forEach((b) => b.onclick = () => { stick = +b.dataset.stick; fillControls(); });
+
+  // ---- profiles ----
+  function renderProfile() {
+    document.querySelectorAll('#profiles button').forEach((b) => b.classList.toggle('active', +b.dataset.p === profile));
+    $('saveTo').textContent = profile >= 0 ? '（保存到配置 ' + (profile + 1) + '）' : '';
+    const x = pins[stick * 2], y = pins[stick * 2 + 1];
+    $('pinsHint').textContent = (x === 255 && y === 255) ? '这个摇杆还没有设置引脚（在原来的网页配置 Add-ons → Analog 里设置）。'
+      : '引脚：X = GPIO ' + (x === 255 ? '—' : x) + '，Y = GPIO ' + (y === 255 ? '—' : y);
+  }
+  document.querySelectorAll('#profiles button').forEach((b) => b.addEventListener('click', async () => {
+    const p = +b.dataset.p;
+    if (p === profile) return;
+    if (dirty) {
+      const save = confirm('配置 ' + (profile + 1) + ' 有未保存的修改。\n\n确定：先保存到配置 ' + (profile + 1) + '，再切换\n取消：不保存，直接切换');
+      if (save) await request(CMD.SAVE);
+    }
+    const d = await request(CMD.PROFILE, [1, p]);
+    if (d[2] !== 0) { notice('切换失败。', true); return; }
+    profile = d[3];
+    for (let s = 0; s < stickCount; s++) readParams(await request(CMD.GET_PARAMS, [s]));
+    dirty = false; $('unsaved').classList.remove('show');
+    fillControls();
+    notice('已切换到配置 ' + (profile + 1) + '。'); setTimeout(() => notice(''), 2000);
+  }));
 
   // ---- number boxes next to sliders ----
   function showNum(id, v) {

@@ -28,6 +28,7 @@
 #define CMD_GET_LIVE    0x05
 #define CMD_REBOOT      0x06
 #define CMD_CALIBRATE   0x07
+#define CMD_PROFILE     0x08
 #define REPLY_FLAG      0x80
 
 // Status
@@ -130,6 +131,12 @@ void LiveConfig::handle(const uint8_t* req) {
 			reply[5] = (analog != nullptr) ? 1 : 0;
 			memcpy(&reply[6], "GP2040LIVE", 10);
 			reply[16] = (uint8_t)DriverManager::getInstance().getInputMode();
+			{
+				const AnalogOptions& ao = Storage::getInstance().getAddonOptions().analogOptions;
+				const int32_t pins[] = { ao.analogAdc1PinX, ao.analogAdc1PinY, ao.analogAdc2PinX, ao.analogAdc2PinY };
+				for (int k = 0; k < 4; k++)
+					reply[17 + k] = (pins[k] >= 0 && pins[k] < 30) ? (uint8_t)pins[k] : 0xFF;
+			}
 			break;
 		}
 		case CMD_GET_PARAMS: {
@@ -150,6 +157,7 @@ void LiveConfig::handle(const uint8_t* req) {
 			break;
 		}
 		case CMD_SAVE: {
+			storeActiveProfile();
 			EventManager::getInstance().triggerEvent(new GPStorageSaveEvent(true));
 			break;
 		}
@@ -196,6 +204,20 @@ void LiveConfig::handle(const uint8_t* req) {
 				default: break;
 			}
 			if (!ok) reply[2] = STATUS_BAD_ARG;
+			break;
+		}
+		case CMD_PROFILE: {
+			ensureProfiles();
+			AnalogOptions& ao = Storage::getInstance().getAddonOptions().analogOptions;
+			if (req[2] == 1) {
+				if (!loadProfile(req[3])) { reply[2] = STATUS_BAD_ARG; }
+				else {
+					if (analog != nullptr) analog->reloadTuning();
+					EventManager::getInstance().triggerEvent(new GPStorageSaveEvent(true));
+				}
+			}
+			reply[3] = (uint8_t)ao.active_profile;
+			reply[4] = LIVECONFIG_PROFILE_COUNT;
 			break;
 		}
 		default:
@@ -367,5 +389,89 @@ bool LiveConfig::assignSwPin(uint8_t stick, int32_t pin) {
 	// Rebuild the gamepad's pin masks so the pin's old button stops
 	if (remapped)
 		storage.GetGamepad()->reinit();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Profiles: the AnalogOptions fields are the active settings; profiles hold
+// copies. Calibration, pins and the click's GPIO are shared by all profiles.
+
+static void toStick(const AnalogOptions& o, bool s1, AnalogStickProfile& p) {
+	p = AnalogStickProfile_init_zero;
+#define PUT(field, value) do { p.field = (value); p.has_##field = true; } while (0)
+	PUT(mode, s1 ? o.analogAdc1Mode : o.analogAdc2Mode);
+	PUT(invert, s1 ? o.analogAdc1Invert : o.analogAdc2Invert);
+	PUT(inner_deadzone, s1 ? o.inner_deadzone : o.inner_deadzone2);
+	PUT(outer_deadzone, s1 ? o.outer_deadzone : o.outer_deadzone2);
+	PUT(forced_circularity, s1 ? o.forced_circularity : o.forced_circularity2);
+	PUT(analog_error, s1 ? o.analog_error : o.analog_error2);
+	PUT(smoothing, s1 ? o.analog_smoothing : o.analog_smoothing2);
+	PUT(smoothing_factor, s1 ? o.smoothing_factor : o.smoothing_factor2);
+	PUT(dpad_press_threshold, s1 ? o.dpad_press_threshold : o.dpad_press_threshold2);
+	PUT(dpad_release_threshold, s1 ? o.dpad_release_threshold : o.dpad_release_threshold2);
+	PUT(dpad_directions, s1 ? o.dpad_directions : o.dpad_directions2);
+	PUT(rotation, s1 ? o.rotation : o.rotation2);
+	PUT(keys_a, s1 ? o.stick_keys_a : o.stick_keys_a2);
+	PUT(keys_b, s1 ? o.stick_keys_b : o.stick_keys_b2);
+	PUT(sw_button, s1 ? o.sw_button : o.sw_button2);
+	PUT(sw_key, s1 ? o.sw_key : o.sw_key2);
+#undef PUT
+}
+
+static void fromStick(AnalogOptions& o, bool s1, const AnalogStickProfile& p) {
+#define GET(pfield, f1, f2) do { if (p.has_##pfield) { \
+		if (s1) { o.f1 = p.pfield; o.has_##f1 = true; } else { o.f2 = p.pfield; o.has_##f2 = true; } } } while (0)
+	GET(mode, analogAdc1Mode, analogAdc2Mode);
+	GET(invert, analogAdc1Invert, analogAdc2Invert);
+	GET(inner_deadzone, inner_deadzone, inner_deadzone2);
+	GET(outer_deadzone, outer_deadzone, outer_deadzone2);
+	GET(forced_circularity, forced_circularity, forced_circularity2);
+	GET(analog_error, analog_error, analog_error2);
+	GET(smoothing, analog_smoothing, analog_smoothing2);
+	GET(smoothing_factor, smoothing_factor, smoothing_factor2);
+	GET(dpad_press_threshold, dpad_press_threshold, dpad_press_threshold2);
+	GET(dpad_release_threshold, dpad_release_threshold, dpad_release_threshold2);
+	GET(dpad_directions, dpad_directions, dpad_directions2);
+	GET(rotation, rotation, rotation2);
+	GET(keys_a, stick_keys_a, stick_keys_a2);
+	GET(keys_b, stick_keys_b, stick_keys_b2);
+	GET(sw_button, sw_button, sw_button2);
+	GET(sw_key, sw_key, sw_key2);
+#undef GET
+}
+
+// Profiles never stored start as copies of the active settings
+void LiveConfig::ensureProfiles() {
+	AnalogOptions& o = Storage::getInstance().getAddonOptions().analogOptions;
+	if (o.active_profile >= LIVECONFIG_PROFILE_COUNT) {
+		o.active_profile = 0;
+		o.has_active_profile = true;
+	}
+	while (o.profiles_count < LIVECONFIG_PROFILE_COUNT) {
+		AnalogProfile& p = o.profiles[o.profiles_count++];
+		p = AnalogProfile_init_zero;
+		toStick(o, true, p.stick1);  p.has_stick1 = true;
+		toStick(o, false, p.stick2); p.has_stick2 = true;
+	}
+}
+
+void LiveConfig::storeActiveProfile() {
+	ensureProfiles();
+	AnalogOptions& o = Storage::getInstance().getAddonOptions().analogOptions;
+	AnalogProfile& p = o.profiles[o.active_profile];
+	toStick(o, true, p.stick1);  p.has_stick1 = true;
+	toStick(o, false, p.stick2); p.has_stick2 = true;
+}
+
+bool LiveConfig::loadProfile(uint8_t index) {
+	if (index >= LIVECONFIG_PROFILE_COUNT)
+		return false;
+	ensureProfiles();
+	AnalogOptions& o = Storage::getInstance().getAddonOptions().analogOptions;
+	const AnalogProfile& p = o.profiles[index];
+	if (p.has_stick1) fromStick(o, true, p.stick1);
+	if (p.has_stick2) fromStick(o, false, p.stick2);
+	o.active_profile = index;
+	o.has_active_profile = true;
 	return true;
 }

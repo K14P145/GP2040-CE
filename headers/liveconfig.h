@@ -34,6 +34,11 @@
 //   0x07 CALIBRATE   [2] stick, [3] 1 = center now, 2 = start range, 3 = finish range,
 //                    4 = cancel range, 5 = reset to full range (and center now)
 //                    -> [3] stick (status 2 if the range was too small)
+//   0x08 PROFILE     [2] 0 = info, 1 = switch to profile [3] (0..2; loads it and saves)
+//                    -> [3] active profile, [4] profile count
+//
+// HELLO also returns [17..20] the stick pins: X1, Y1, X2, Y2 (0xFF = none),
+// and SAVE stores the active settings into the active profile before writing.
 //
 // Parameters (per stick):
 //   1 mode (0 D-pad/keyboard, 1 left stick, 2 right stick)
@@ -50,7 +55,8 @@
 //      (0 B1 .. 13 A2), byte 2 keyboard key. Setting a GPIO assigns that pin
 //      to the add-on in the pin mapping (and frees the stick's previous pin).
 
-#define LIVECONFIG_PROTOCOL_VERSION 3
+#define LIVECONFIG_PROTOCOL_VERSION 4
+#define LIVECONFIG_PROFILE_COUNT    3
 #define LIVECONFIG_PARAM_COUNT      15
 
 // XInput mode: OFF, ON or AUTO (AUTO = PC only; consoles keep the stock identity)
@@ -105,6 +111,9 @@ private:
 	bool getParam(uint8_t stick, uint8_t param, int32_t& value);
 	bool setParam(uint8_t stick, uint8_t param, int32_t value);
 	bool assignSwPin(uint8_t stick, int32_t pin);
+	void ensureProfiles();
+	void storeActiveProfile();
+	bool loadProfile(uint8_t index);
 
 	uint8_t reply[REPORT_SIZE] = {};
 	bool replyPending = false;

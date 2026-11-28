@@ -1000,6 +1000,7 @@ void ConfigUtils::initUnsetPropertiesWithDefaults(Config& config)
     INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, sw_pin2, ANALOG_SW_PIN2);
     INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, sw_button2, ANALOG_SW_BUTTON2);
     INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, sw_key2, ANALOG_SW_KEY2);
+    INIT_UNSET_PROPERTY(config.addonOptions.analogOptions, active_profile, 0);
 
     // addonOptions.turboOptions
     INIT_UNSET_PROPERTY(config.addonOptions.turboOptions, enabled, !!TURBO_ENABLED);
