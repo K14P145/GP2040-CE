@@ -230,7 +230,7 @@
         <div class="cell" data-dir="2"><span class="clear" title="恢复默认">×</span><span class="arrow">↓ 下</span><span class="k"></span></div>
         <div class="cell" data-dir="1"><span class="clear" title="恢复默认">×</span><span class="arrow">↘ 右下</span><span class="k"></span></div>
       </div>
-      <div class="hint" style="margin-left:0">斜方向默认是同时按相邻的两个键（比如左上 = W+A）。给斜方向设了键以后，点格子右上角的 <b>×</b> 就能恢复成两个键一起按；上下左右点 × 会恢复成 W/S/A/D。</div>
+      <div class="hint" style="margin-left:0">可以设组合键：按住 Ctrl / Shift / Alt / Win 再按另一个键（比如 Ctrl+W）。斜方向默认是同时按相邻的两个键（比如左上 = W+A）。给斜方向设了键以后，点格子右上角的 <b>×</b> 就能恢复成两个键一起按；上下左右点 × 会恢复成 W/S/A/D。</div>
       </div>
     </div>
 
@@ -293,7 +293,7 @@
 (() => {
   const USAGE_PAGE = 0xFF4A;
   const CMD = { HELLO: 1, GET_PARAMS: 2, SET_PARAM: 3, SAVE: 4, GET_LIVE: 5, REBOOT: 6, CALIBRATE: 7, PROFILE: 8, INPUT_MODE: 9 };
-  const PARAM_COUNT = 15;
+  const PARAM_COUNT = 16;
   let expectReconnect = false, reconnectTimer = null;
   let configMode = -1;   // input mode set for the active profile (applied on save)
   let inputMode = -1, gpioState = 0, detectBase = null, pins = [255, 255, 255, 255], profile = -1, protocol = 0;
@@ -351,11 +351,21 @@
   const u16 = (d, o) => d[o] | (d[o+1] << 8);
   const le32 = (v) => [v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF, (v >> 24) & 0xFF];
 
+  // Parameters come in pages of 15 (page 0 = 1..15, page 1 = 16..)
   function readParams(d) {
-    const s = d[3], out = [];
-    for (let p = 1; p <= PARAM_COUNT; p++) out[p] = i32(d, 4 + (p - 1) * 4);
-    params[s] = out;
+    const s = d[3] & 0x0F, page = d[3] >> 4;
+    const out = params[s] || (params[s] = []);
+    for (let k = 0; k < 15; k++) {
+      const p = 1 + page * 15 + k;
+      if (p > PARAM_COUNT) break;
+      out[p] = i32(d, 4 + k * 4);
+    }
     return s;
+  }
+  async function loadParams(s) {
+    readParams(await request(CMD.GET_PARAMS, [s, 0]));
+    if (protocol >= 8) readParams(await request(CMD.GET_PARAMS, [s, 1]));
+    else params[s][16] = 0;
   }
 
   // ---- connect ----
@@ -377,10 +387,10 @@
     protocol = hello[3];
     inputMode = protocol >= 2 ? hello[16] : -1;
     if (protocol >= 4) pins = [hello[17], hello[18], hello[19], hello[20]];
-    if (protocol < 4) notice('手柄上的固件比这个网页旧，请先更新固件（点"进入固件升级模式"）。', true);
+    if (protocol < 8) notice('手柄上的固件比这个网页旧，部分功能（比如组合键）用不了。请先更新固件（点"进入固件升级模式"）。', true);
     if (!hello[5]) notice('已连接，但手柄上没有开启模拟摇杆插件（Add-ons → Analog）。请先在网页配置里开启。', true);
     else notice('');
-    for (let s = 0; s < stickCount; s++) readParams(await request(CMD.GET_PARAMS, [s]));
+    for (let s = 0; s < stickCount; s++) await loadParams(s);
     if (protocol >= 4) {
       const pr = await request(CMD.PROFILE, [0]);
       profile = pr[3];
@@ -579,7 +589,7 @@
     const d = await request(CMD.PROFILE, [1, p]);
     if (d[2] !== 0) { notice('切换失败。', true); return; }
     profile = d[3];
-    for (let s = 0; s < stickCount; s++) readParams(await request(CMD.GET_PARAMS, [s]));
+    for (let s = 0; s < stickCount; s++) await loadParams(s);
     await readInputMode();
     // The switch is kept (and a different input mode applied) when saving
     markDirty();
@@ -619,10 +629,11 @@
   })();
   function getSw() {
     const v = ((params[stick] || [])[15] || 0) >>> 0;
-    return { pin: v & 0xFF, button: (v >>> 8) & 0xFF, key: (v >>> 16) & 0xFF };
+    return { pin: v & 0xFF, button: (v >>> 8) & 0xFF, key: (v >>> 16) & 0xFF, mods: (v >>> 24) & 0x0F };
   }
   function setSw(sw) {
-    const v = (sw.pin & 0xFF) | ((sw.button & 0xFF) << 8) | ((sw.key & 0xFF) << 16);
+    const v = ((sw.pin & 0xFF) | ((sw.button & 0xFF) << 8) | ((sw.key & 0xFF) << 16) | ((sw.mods & 0x0F) << 24)) | 0;
+    params[stick][15] = v;
     wanted[stick + ':15'] = v; sendParam(stick, 15);
   }
   let swWaiting = false;
@@ -632,15 +643,15 @@
     $('swButton').value = String(sw.button);
     const cell = $('swKey'), k = cell.querySelector('.k'), clr = cell.querySelector('.clear');
     cell.classList.toggle('wait', swWaiting);
-    if (swWaiting) { k.textContent = '按一个键…'; k.className = 'k auto'; clr.classList.remove('has'); }
-    else if (sw.key) { k.textContent = keyName(sw.key); k.className = 'k'; clr.classList.add('has'); }
+    if (swWaiting) { k.textContent = waitText(); k.className = 'k auto'; clr.classList.remove('has'); }
+    else if (sw.key || sw.mods) { k.textContent = comboName(sw); k.className = 'k'; clr.classList.add('has'); }
     else { k.textContent = '（空）'; k.className = 'k auto'; clr.classList.remove('has'); }
     $('swGroup').style.opacity = sw.pin === 255 ? .75 : 1;
   }
   $('swPin').addEventListener('change', () => { const sw = getSw(); sw.pin = +$('swPin').value; setSw(sw); });
   $('swButton').addEventListener('change', () => { const sw = getSw(); sw.button = +$('swButton').value; setSw(sw); });
   $('swKey').addEventListener('click', (e) => {
-    if (e.target.classList.contains('clear')) { const sw = getSw(); sw.key = 0; setSw(sw); return; }
+    if (e.target.classList.contains('clear')) { const sw = getSw(); sw.key = 0; sw.mods = 0; setSw(sw); return; }
     swWaiting = !swWaiting; waiting = -1; renderSw(); renderBind();
   });
   $('swDetect').addEventListener('click', () => {
@@ -667,57 +678,78 @@
     Delete: 0x4C, End: 0x4D, PageDown: 0x4E, ArrowRight: 0x4F, ArrowLeft: 0x50, ArrowDown: 0x51, ArrowUp: 0x52,
     NumpadDivide: 0x54, NumpadMultiply: 0x55, NumpadSubtract: 0x56, NumpadAdd: 0x57, NumpadEnter: 0x58,
     NumpadDecimal: 0x63, ControlLeft: 0xE0, ShiftLeft: 0xE1, AltLeft: 0xE2, ControlRight: 0xE4,
-    ShiftRight: 0xE5, AltRight: 0xE6 });
+    ShiftRight: 0xE5, AltRight: 0xE6, MetaLeft: 0xE3, MetaRight: 0xE7 });
   for (let i = 1; i <= 12; i++) HID['F' + i] = 0x39 + i;
   for (let i = 1; i <= 9; i++) HID['Numpad' + i] = 0x58 + i;
   HID.Numpad0 = 0x62;
   const NAMES = {};
   for (const [code, id] of Object.entries(HID)) {
     NAMES[id] = code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Arrow(.*)/, (m, d) => ({Up:'↑',Down:'↓',Left:'←',Right:'→'})[d])
-      .replace('Numpad', '小键盘').replace('Left', '左').replace('Right', '右').replace('Control', 'Ctrl')
+      .replace('Numpad', '小键盘').replace('Left', '左').replace('Right', '右').replace('Control', 'Ctrl').replace('Meta', 'Win')
       .replace('Space', '空格').replace('Enter', '回车');
   }
   const keyName = (id) => NAMES[id] || ('0x' + id.toString(16));
 
-  function getKeys() {
-    const p = params[stick] || [], a = p[13] >>> 0, b = p[14] >>> 0, k = [];
-    for (let i = 0; i < 4; i++) { k[i] = (a >>> (8 * i)) & 0xFF; k[i + 4] = (b >>> (8 * i)) & 0xFF; }
-    return k;
+  // A binding is a key plus modifiers (bit 0 Ctrl, 1 Shift, 2 Alt, 3 Win)
+  const MOD_NAMES = ['Ctrl', 'Shift', 'Alt', 'Win'];
+  function comboName(b) {
+    const parts = MOD_NAMES.filter((_, i) => b.mods & (1 << i));
+    if (b.key) parts.push(keyName(b.key));
+    return parts.join('+');
   }
-  function setKeys(k) {
-    let a = 0, b = 0;
-    for (let i = 0; i < 4; i++) { a |= (k[i] & 0xFF) << (8 * i); b |= (k[i + 4] & 0xFF) << (8 * i); }
+  const bound = (b) => !!(b.key || b.mods);
+  function getBinds() {
+    const p = params[stick] || [], a = p[13] >>> 0, c = p[14] >>> 0, m = (p[16] || 0) >>> 0, out = [];
+    for (let i = 0; i < 8; i++) {
+      const key = i < 4 ? (a >>> (8 * i)) & 0xFF : (c >>> (8 * (i - 4))) & 0xFF;
+      out[i] = { key, mods: (m >>> (4 * i)) & 0xF };
+    }
+    return out;
+  }
+  function setBinds(bs) {
+    let a = 0, c = 0, m = 0;
+    for (let i = 0; i < 4; i++) { a |= (bs[i].key & 0xFF) << (8 * i); c |= (bs[i + 4].key & 0xFF) << (8 * i); }
+    for (let i = 0; i < 8; i++) m |= (bs[i].mods & 0xF) << (4 * i);
+    params[stick][13] = a | 0; params[stick][14] = c | 0; params[stick][16] = m | 0;
     wanted[stick + ':13'] = a | 0; sendParam(stick, 13);
-    wanted[stick + ':14'] = b | 0; sendParam(stick, 14);
-    params[stick][13] = a | 0; params[stick][14] = b | 0;
+    wanted[stick + ':14'] = c | 0; sendParam(stick, 14);
+    if (protocol >= 8) { wanted[stick + ':16'] = m | 0; sendParam(stick, 16); }
     renderBind();
   }
   const DEFAULT_KEYS = [0x07, 0, 0x16, 0, 0x04, 0, 0x1A, 0];   // D, -, S, -, A, -, W, -
   const dirMode = () => (params[stick] || [])[11];
-  function effective(k, dir) {
-    if (k[dir]) return [k[dir]];
-    if (dir & 1) return [k[dir - 1], k[(dir + 1) & 7]].filter(Boolean);
+  function effective(bs, dir) {
+    if (bound(bs[dir])) return [bs[dir]];
+    if (dir & 1) return [bs[dir - 1], bs[(dir + 1) & 7]].filter(bound);
     return [];
   }
 
-  let waiting = -1;
+  // Key capture: a key with the modifiers held (Ctrl+W), or a modifier on its own
+  let waiting = -1, heldMods = 0, modOnly = null;
+  const MOD_BITS = { ControlLeft: 1, ControlRight: 1, ShiftLeft: 2, ShiftRight: 2, AltLeft: 4, AltRight: 4, MetaLeft: 8, MetaRight: 8 };
+  const modsOf = (e) => (e.ctrlKey ? 1 : 0) | (e.shiftKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
+  function waitText() {
+    const held = MOD_NAMES.filter((_, i) => heldMods & (1 << i));
+    return held.length ? held.join('+') + '+…' : '按一个键或组合键…';
+  }
+
   function renderBind() {
-    const k = getKeys(), mode = dirMode();
+    const bs = getBinds(), mode = dirMode();
     document.querySelectorAll('#bind .cell[data-dir]').forEach((cell) => {
       const dir = +cell.dataset.dir, el = cell.querySelector('.k'), clr = cell.querySelector('.clear');
-      const diag = (dir & 1) === 1;
+      const diag = (dir & 1) === 1, b = bs[dir];
       cell.classList.toggle('off', mode === 4 && diag);
       cell.classList.toggle('wait', waiting === dir);
-      if (waiting === dir) { el.textContent = '按一个键…'; el.className = 'k auto'; clr.classList.remove('has'); return; }
-      const e = effective(k, dir);
-      const custom = diag ? !!k[dir] : (k[dir] !== DEFAULT_KEYS[dir]);
+      if (waiting === dir) { el.textContent = waitText(); el.className = 'k auto'; clr.classList.remove('has'); return; }
+      const custom = diag ? bound(b) : (b.key !== DEFAULT_KEYS[dir] || b.mods !== 0);
       clr.classList.toggle('has', custom);
-      if (diag && !k[dir]) {
-        el.textContent = e.length ? e.map(keyName).join('+') : '（空）';
+      if (diag && !bound(b)) {
+        const e = effective(bs, dir);
+        el.textContent = e.length ? e.map(comboName).join(' + ') : '（空）';
         el.className = 'k auto';
       } else {
-        el.textContent = k[dir] ? keyName(k[dir]) : '（空）';
-        el.className = k[dir] ? 'k' : 'k auto';
+        el.textContent = bound(b) ? comboName(b) : '（空）';
+        el.className = bound(b) ? 'k' : 'k auto';
       }
     });
   }
@@ -727,31 +759,48 @@
       const dir = +cell.dataset.dir;
       if (e.target.classList.contains('clear')) {
         // Diagonal: back to the two-key combo. Up/down/left/right: back to W/S/A/D.
-        const k = getKeys(); k[dir] = DEFAULT_KEYS[dir]; setKeys(k); return;
+        const bs = getBinds(); bs[dir] = { key: DEFAULT_KEYS[dir], mods: 0 }; setBinds(bs); return;
       }
-
       waiting = (waiting === dir) ? -1 : dir;
+      heldMods = 0; modOnly = null;
       swWaiting = false; renderSw();
       renderBind();
     });
   });
 
+  function finishCapture(b) {
+    heldMods = 0; modOnly = null;
+    if (swWaiting) {
+      swWaiting = false; const sw = getSw(); sw.key = b.key; sw.mods = b.mods; setSw(sw); renderSw();
+    } else if (waiting >= 0) {
+      const bs = getBinds(); bs[waiting] = b; waiting = -1; setBinds(bs);
+    }
+  }
+
   window.addEventListener('keydown', (e) => {
     if (detectBase !== null && e.code === 'Escape') { detectBase = null; $('swDetectHint').textContent = '已取消。'; return; }
-    if (swWaiting) {
-      e.preventDefault();
-      if (e.code === 'Escape') { swWaiting = false; renderSw(); return; }
-      const id = HID[e.code];
-      if (!id) { notice('这个键暂时不支持，换一个试试。', true); setTimeout(() => notice(''), 2000); return; }
-      swWaiting = false; const sw = getSw(); sw.key = id; setSw(sw); params[stick][15] = (sw.pin | (sw.button << 8) | (id << 16)); renderSw();
+    if (!swWaiting && waiting < 0) return;
+    e.preventDefault();
+    if (e.code === 'Escape') { swWaiting = false; waiting = -1; heldMods = 0; modOnly = null; renderSw(); renderBind(); return; }
+    if (MOD_BITS[e.code]) {
+      // A modifier: wait for the key it goes with (or its release, to bind it alone)
+      heldMods = modsOf(e) | MOD_BITS[e.code];
+      modOnly = e.code;
+      renderSw(); renderBind();
       return;
     }
-    if (waiting < 0) return;
-    e.preventDefault();
-    if (e.code === 'Escape') { waiting = -1; renderBind(); return; }
     const id = HID[e.code];
     if (!id) { notice('这个键暂时不支持，换一个试试。', true); setTimeout(() => notice(''), 2000); return; }
-    const k = getKeys(); k[waiting] = id; waiting = -1; setKeys(k);
+    finishCapture({ key: id, mods: modsOf(e) });
+  });
+  window.addEventListener('keyup', (e) => {
+    if (!swWaiting && waiting < 0) return;
+    if (MOD_BITS[e.code] && modOnly === e.code) {
+      // Only a modifier was pressed: bind the modifier key itself (e.g. Shift)
+      finishCapture({ key: HID[e.code], mods: 0 });
+      return;
+    }
+    if (MOD_BITS[e.code]) { heldMods = modsOf(e); renderSw(); renderBind(); }
   });
 
   function drawBindLive(l) {
@@ -761,8 +810,8 @@
     });
     const pr = $('pressing');
     if (sec < 0 || (params[stick] || [])[1] !== 0) { pr.innerHTML = ''; return; }
-    const keys = effective(getKeys(), sec);
-    pr.innerHTML = keys.length ? '正在按：<b>' + keys.map(keyName).join(' + ') + '</b>' : '正在按：（这个方向没有设键）';
+    const keys = effective(getBinds(), sec);
+    pr.innerHTML = keys.length ? '正在按：<b>' + keys.map(comboName).join(' + ') + '</b>' : '正在按：（这个方向没有设键）';
   }
 
   // ---- calibration ----
