@@ -54,6 +54,7 @@
 #define P_KEYS_A       13
 #define P_KEYS_B       14
 #define P_SW           15
+#define P_KEY_MODS     16
 
 static inline void put32(uint8_t* p, int32_t v) {
 	p[0] = (uint8_t)(v & 0xFF);
@@ -143,7 +144,7 @@ void LiveConfig::handle(const uint8_t* req) {
 		case CMD_GET_PARAMS: {
 			const uint8_t stick = req[2];
 			if (stick >= ADC_COUNT) { reply[2] = STATUS_BAD_ARG; break; }
-			writeParams(stick);
+			writeParams(stick, req[3]);
 			break;
 		}
 		case CMD_SET_PARAM: {
@@ -154,7 +155,7 @@ void LiveConfig::handle(const uint8_t* req) {
 			} else if (analog != nullptr) {
 				analog->reloadTuning();
 			}
-			writeParams(stick);
+			writeParams(stick, req[3] ? (uint8_t)((req[3] - 1) / LIVECONFIG_PARAMS_PER_PAGE) : 0);
 			break;
 		}
 		case CMD_SAVE: {
@@ -249,12 +250,15 @@ void LiveConfig::handle(const uint8_t* req) {
 	replyPending = true;
 }
 
-void LiveConfig::writeParams(uint8_t stick) {
-	reply[3] = stick;
-	for (uint8_t p = 1; p <= LIVECONFIG_PARAM_COUNT; p++) {
+void LiveConfig::writeParams(uint8_t stick, uint8_t page) {
+	reply[3] = (uint8_t)(stick | (page << 4));
+	const uint8_t first = (uint8_t)(1 + page * LIVECONFIG_PARAMS_PER_PAGE);
+	for (uint8_t k = 0; k < LIVECONFIG_PARAMS_PER_PAGE; k++) {
+		const uint8_t p = (uint8_t)(first + k);
+		if (p > LIVECONFIG_PARAM_COUNT) break;
 		int32_t value = 0;
 		getParam(stick, p, value);
-		put32(&reply[4 + (p - 1) * 4], value);
+		put32(&reply[4 + k * 4], value);
 	}
 }
 
@@ -280,9 +284,11 @@ bool LiveConfig::getParam(uint8_t stick, uint8_t param, int32_t& value) {
 			const int32_t pin = s1 ? o.sw_pin : o.sw_pin2;
 			value = (int32_t)(((pin < 0) ? 0xFF : (pin & 0xFF))
 				| (((s1 ? o.sw_button : o.sw_button2) & 0xFF) << 8)
-				| (((s1 ? o.sw_key : o.sw_key2) & 0xFF) << 16));
+				| (((s1 ? o.sw_key : o.sw_key2) & 0xFF) << 16)
+				| (((s1 ? o.sw_mods : o.sw_mods2) & 0x0F) << 24));
 			return true;
 		}
+		case P_KEY_MODS:     value = (int32_t)(s1 ? o.stick_mods : o.stick_mods2); return true;
 		default: return false;
 	}
 }
@@ -350,13 +356,17 @@ bool LiveConfig::setParam(uint8_t stick, uint8_t param, int32_t v) {
 			const uint8_t pinByte = (uint8_t)(v & 0xFF);
 			const uint32_t button = (uint32_t)((v >> 8) & 0xFF);
 			const uint32_t key = (uint32_t)((v >> 16) & 0xFF);
+			const uint32_t mods = (uint32_t)((v >> 24) & 0x0F);
 			if (button > 13) return false;
 			const int32_t pin = (pinByte == 0xFF) ? -1 : pinByte;
 			if (!assignSwPin(stick, pin)) return false;
-			if (s1) { SET_OPT(sw_button, button); SET_OPT(sw_key, key); }
-			else { SET_OPT(sw_button2, button); SET_OPT(sw_key2, key); }
+			if (s1) { SET_OPT(sw_button, button); SET_OPT(sw_key, key); SET_OPT(sw_mods, mods); }
+			else { SET_OPT(sw_button2, button); SET_OPT(sw_key2, key); SET_OPT(sw_mods2, mods); }
 			return true;
 		}
+		case P_KEY_MODS:
+			if (s1) SET_OPT(stick_mods, (uint32_t)v); else SET_OPT(stick_mods2, (uint32_t)v);
+			return true;
 		default:
 			return false;
 	}
@@ -437,6 +447,8 @@ static void toStick(const AnalogOptions& o, bool s1, AnalogStickProfile& p) {
 	PUT(keys_b, s1 ? o.stick_keys_b : o.stick_keys_b2);
 	PUT(sw_button, s1 ? o.sw_button : o.sw_button2);
 	PUT(sw_key, s1 ? o.sw_key : o.sw_key2);
+	PUT(key_mods, s1 ? o.stick_mods : o.stick_mods2);
+	PUT(sw_mods, s1 ? o.sw_mods : o.sw_mods2);
 #undef PUT
 }
 
@@ -459,6 +471,8 @@ static void fromStick(AnalogOptions& o, bool s1, const AnalogStickProfile& p) {
 	GET(keys_b, stick_keys_b, stick_keys_b2);
 	GET(sw_button, sw_button, sw_button2);
 	GET(sw_key, sw_key, sw_key2);
+	GET(key_mods, stick_mods, stick_mods2);
+	GET(sw_mods, sw_mods, sw_mods2);
 #undef GET
 }
 

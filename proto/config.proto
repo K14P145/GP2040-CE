@@ -450,6 +450,8 @@ message AnalogStickProfile
     optional uint32 keys_b = 14;
     optional uint32 sw_button = 15;
     optional uint32 sw_key = 16;
+    optional uint32 key_mods = 17;
+    optional uint32 sw_mods = 18;
 }
 
 message AnalogProfile
@@ -527,6 +529,13 @@ message AnalogOptions
     // Stored setting profiles (live tuning); the fields above are the active one
     repeated AnalogProfile profiles = 54 [(nanopb).max_count = 3];
     optional uint32 active_profile = 55;
+
+    // Keyboard mode: modifiers per direction (4 bits each: Ctrl, Shift, Alt, Win)
+    // and of the stick click, so a binding can be a combo like Ctrl+W
+    optional uint32 stick_mods = 56;
+    optional uint32 stick_mods2 = 57;
+    optional uint32 sw_mods = 58;
+    optional uint32 sw_mods2 = 59;
 }
 
 message TurboToggleSlot

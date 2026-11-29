@@ -199,6 +199,8 @@ typedef struct
     int32_t sw_pin;          // GPIO, -1 = none
     uint8_t sw_button;       // gamepad button bit
     uint8_t sw_key;          // keyboard key
+    uint8_t sw_mods;         // its modifiers (Ctrl, Shift, Alt, Win)
+    uint32_t key_mods;       // modifiers per direction, 4 bits each
     bool sw_pressed;         // debounced
     bool sw_raw;
     uint32_t sw_changed_ms;

@@ -99,6 +99,8 @@ void AnalogInput::loadTuning(int i) {
     const int32_t swPin = first ? o.sw_pin : o.sw_pin2;
     s.sw_button = (uint8_t)std::min<uint32_t>(first ? o.sw_button : o.sw_button2, 13);
     s.sw_key = (uint8_t)((first ? o.sw_key : o.sw_key2) & 0xFF);
+    s.sw_mods = (uint8_t)((first ? o.sw_mods : o.sw_mods2) & 0x0F);
+    s.key_mods = first ? o.stick_mods : o.stick_mods2;
     if (swPin != s.sw_pin) {
         s.sw_pin = (swPin >= 0 && swPin < (int32_t)NUM_BANK0_GPIOS) ? swPin : -1;
         s.sw_pressed = false;
@@ -171,6 +173,14 @@ void AnalogInput::getLive(int stick_num, AnalogLiveStick& out) const {
     out.sw = s.sw_pressed;
 }
 
+// Adds a key and its modifiers (bit 0 Ctrl, 1 Shift, 2 Alt, 3 Win)
+static void addKey(uint8_t* codes, uint8_t& n, uint8_t max, uint8_t key, uint8_t mods) {
+    for (int b = 0; b < 4; b++) {
+        if ((mods & (1 << b)) && n < max) codes[n++] = (uint8_t)(0xE0 + b);
+    }
+    if (key != 0 && n < max) codes[n++] = key;
+}
+
 uint8_t AnalogInput::getStickKeys(uint8_t* codes, uint8_t max) const {
     uint8_t n = 0;
     if (!keyboard_mode) {
@@ -178,23 +188,21 @@ uint8_t AnalogInput::getStickKeys(uint8_t* codes, uint8_t max) const {
     }
     for (int i = 0; i < ADC_COUNT; i++) {
         const adc_instance& s = adc_pairs[i];
-        if (s.sw_pressed && s.sw_key != 0 && n < max) {
-            codes[n++] = s.sw_key;
+        if (s.sw_pressed && (s.sw_key != 0 || s.sw_mods != 0)) {
+            addKey(codes, n, max, s.sw_key, s.sw_mods);
         }
         if (s.analog_dpad != DpadMode::DPAD_MODE_DIGITAL || s.sector < 0) {
             continue;
         }
         const int sec = s.sector;
-        uint8_t k[2] = { s.keys[sec], 0 };
-        if ((sec & 1) && k[0] == 0) {
-            // Empty diagonal: press both neighbours
-            k[0] = s.keys[sec - 1];
-            k[1] = s.keys[(sec + 1) & 7];
-        }
-        for (uint8_t code : k) {
-            if (code != 0 && n < max) {
-                codes[n++] = code;
-            }
+        auto modsOf = [&](int d) { return (uint8_t)((s.key_mods >> (4 * d)) & 0xF); };
+        auto bound = [&](int d) { return s.keys[d] != 0 || modsOf(d) != 0; };
+        if (bound(sec)) {
+            addKey(codes, n, max, s.keys[sec], modsOf(sec));
+        } else if (sec & 1) {
+            // Empty diagonal: press both neighbours, each with its modifiers
+            addKey(codes, n, max, s.keys[sec - 1], modsOf(sec - 1));
+            addKey(codes, n, max, s.keys[(sec + 1) & 7], modsOf((sec + 1) & 7));
         }
     }
     return n;

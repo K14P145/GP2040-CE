@@ -22,9 +22,10 @@
 // Commands:
 //   0x01 HELLO       -> [3] protocol, [4] stick count, [5] analog add-on loaded,
 //                       [6..15] "GP2040LIVE", [16] input mode (3 = Keyboard)
-//   0x02 GET_PARAMS  [2] stick -> [3] stick, [4..] int32 per parameter 1..N
+//   0x02 GET_PARAMS  [2] stick, [3] page -> [3] stick | page << 4, [4..] int32 per
+//                    parameter, 15 per page (page 0 = 1..15, page 1 = 16..)
 //   0x03 SET_PARAM   [2] stick, [3] parameter, [4..7] int32 value
-//                    -> same data as GET_PARAMS, after the change
+//                    -> same data as GET_PARAMS (the page holding the parameter)
 //   0x04 SAVE        -> writes the settings to flash
 //   0x05 GET_LIVE    -> per stick, 12 bytes from [3]: present, raw x, raw y,
 //                       output x, output y (uint16, 0..65535, 32768 = center),
@@ -65,12 +66,15 @@
 //   13 keys A (HID codes, a byte each: right, down-right, down, down-left)
 //   14 keys B (HID codes, a byte each: left, up-left, up, up-right)
 //   15 stick click (SW): byte 0 GPIO (0xFF none), byte 1 gamepad button bit
-//      (0 B1 .. 13 A2), byte 2 keyboard key. Setting a GPIO assigns that pin
+//      (0 B1 .. 13 A2), byte 2 keyboard key, byte 3 its modifiers. Setting a GPIO assigns that pin
 //      to the add-on in the pin mapping (and frees the stick's previous pin).
+//   16 key modifiers per direction (4 bits each, directions as in keys A/B:
+//      bit 0 Ctrl, 1 Shift, 2 Alt, 3 Win), so a direction can be e.g. Ctrl+W
 
-#define LIVECONFIG_PROTOCOL_VERSION 7
+#define LIVECONFIG_PROTOCOL_VERSION 8
 #define LIVECONFIG_PROFILE_COUNT    3
-#define LIVECONFIG_PARAM_COUNT      15
+#define LIVECONFIG_PARAM_COUNT      16
+#define LIVECONFIG_PARAMS_PER_PAGE  15
 
 // XInput mode: OFF, ON or AUTO (AUTO = PC only; consoles keep the stock identity)
 #ifndef LIVECONFIG_XINPUT_SETTING
@@ -120,7 +124,7 @@ private:
 
 	void send();
 	void handle(const uint8_t* req);
-	void writeParams(uint8_t stick);
+	void writeParams(uint8_t stick, uint8_t page);
 	bool getParam(uint8_t stick, uint8_t param, int32_t& value);
 	bool setParam(uint8_t stick, uint8_t param, int32_t value);
 	bool assignSwPin(uint8_t stick, int32_t pin);
