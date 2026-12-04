@@ -104,6 +104,8 @@
   .bind .clear.has { display: block; }
   .bind .cell.ro { cursor: default; border-style: dashed; }
   .bind .cell.ro:hover { border-color: var(--line); }
+  select.lang { font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--card); color: var(--ink); }
   details.adv { border-top: 1px solid var(--line); padding-top: 12px; margin-bottom: 18px; }
   details.adv summary { cursor: pointer; font-size: 13px; text-transform: uppercase; letter-spacing: .04em;
     color: var(--muted); margin-bottom: 8px; }
@@ -118,6 +120,10 @@
   </div>
   <span class="status"><span class="dot" id="dot"></span><span id="statusText">未连接</span></span>
   <button class="primary" id="connectBtn">连接手柄</button>
+  <select id="langSel" aria-label="Language / 语言" class="lang">
+    <option value="zh">中文</option>
+    <option value="en">English</option>
+  </select>
 </header>
 
 <div class="notice" id="notice"></div>
@@ -299,6 +305,123 @@
   let inputMode = -1, gpioState = 0, detectBase = null, pins = [255, 255, 255, 255], profile = -1, protocol = 0;
   const $ = (id) => document.getElementById(id);
 
+  // ---- language (中文 / English) ----
+  // Strings are written in Chinese; EN maps each one to English. T() translates, F() also fills {0}, {1}.
+  const EN = {
+    '摇杆实时调参': 'Stick Live Tuning', 'Live Tuning · GP2040-CE': 'GP2040-CE', '摇杆实时调参 · Live Tuning': 'Stick Live Tuning',
+    '配置': 'Profile', '未连接': 'Not connected', '连接手柄': 'Connect controller',
+    '手柄没有自动连上。': 'The controller did not reconnect automatically.', '重新连接': 'Reconnect',
+    '摇杆 1': 'Stick 1', '摇杆 2': 'Stick 2',
+    '原始位置': 'Raw position', '输出位置': 'Output position', '内/外死区': 'Inner / outer deadzone', '按下/松开阈值': 'Press / release threshold',
+    '校准': 'Calibration', '校准中心': 'Calibrate center', '校准范围': 'Calibrate range', '恢复默认': 'Reset to default',
+    '完成': 'Done', '取消': 'Cancel',
+    '校准中心：松开摇杆，点"校准中心"。校准范围：点开始后把摇杆推到底沿边缘慢慢转 2～3 圈，再点"完成"。校准完记得点"保存到手柄"。':
+      'Center: let go of the stick and click "Calibrate center". Range: click "Calibrate range", push the stick all the way out and slowly circle the edge 2–3 times, then click "Done". Remember to click "Save to controller" afterwards.',
+    '输入模式': 'Input mode', '电脑把手柄当成': 'Computer sees it as',
+    'XInput（Xbox 手柄）': 'XInput (Xbox controller)', '键盘': 'Keyboard', '通用 HID 手柄（D-Input）': 'Generic HID gamepad (D-Input)',
+    '输入模式跟着配置走。改输入模式或切换配置后，点"保存到手柄"才生效；只有模式真的变了，手柄才会重启一次（电脑要重新识别设备），网页会自动重新连接。PS5、Switch 等主机模式请在原来的网页配置里切换。':
+      'Each profile has its own input mode. After changing the mode or switching profiles, click "Save to controller" to apply it. The controller only restarts if the mode actually changes (the computer has to detect it again), and this page reconnects by itself. For console modes such as PS5 or Switch, use the original web configurator.',
+    '输出': 'Output', '模式': 'Mode', '左摇杆': 'Left stick', '右摇杆': 'Right stick', '十字键': 'D-pad',
+    '反转': 'Invert', '不反转': 'None', 'X 轴': 'X axis', 'Y 轴': 'Y axis', '旋转角度': 'Rotation',
+    '正数 = 顺时针。用来校正装歪了的摇杆。': 'Positive = clockwise. Use it to correct a stick that is mounted at an angle.',
+    '死区': 'Deadzone', '内部死区': 'Inner deadzone', '外部死区': 'Outer deadzone', '强制圆形': 'Force circularity',
+    '方向数': 'Directions',
+    '8 方向（斜推默认同时按两个键，也可以单独设键）': '8 directions (diagonals = two keys, or their own key)',
+    '4 方向（只按一个键，不会两个键一起按）': '4 directions (one key at a time)',
+    '按下阈值': 'Press threshold', '松开阈值': 'Release threshold',
+    '松开阈值比按下阈值小一点，可以防止在临界点来回闪。': 'Keep the release threshold a little below the press threshold so keys don\'t flicker at the edge.',
+    '键位': 'Key bindings', '点格子，再按键盘上的键。Esc 取消。': 'Click a box, then press a key. Esc cancels.',
+    '↖ 左上': '↖ Up-left', '↑ 上': '↑ Up', '↗ 右上': '↗ Up-right', '← 左': '← Left', '摇杆': 'Stick',
+    '→ 右': '→ Right', '↙ 左下': '↙ Down-left', '↓ 下': '↓ Down', '↘ 右下': '↘ Down-right',
+    '可以设组合键：按住 Ctrl / Shift / Alt / Win 再按另一个键（比如 Ctrl+W）。斜方向默认是同时按相邻的两个键（比如左上 = W+A）。给斜方向设了键以后，点格子右上角的':
+      'Combos work too: hold Ctrl / Shift / Alt / Win and press another key (e.g. Ctrl+W). Diagonals press the two neighbouring keys by default (up-left = W+A). After giving a diagonal its own key, click the',
+    '就能恢复成两个键一起按；上下左右点 × 会恢复成 W/S/A/D。':
+      'in the box\'s corner to go back to the two-key combo; for up/down/left/right, × goes back to W/S/A/D.',
+    '摇杆按键（SW）': 'Stick click (SW)', '未按下': 'Not pressed', '按下': 'Pressed',
+    '引脚': 'Pin', '自动识别': 'Auto-detect', '不知道是哪个引脚？点"自动识别"，然后按一下摇杆。': 'Not sure which pin? Click "Auto-detect", then press the stick.',
+    '对应手柄按键': 'Gamepad button',
+    'A（B1）': 'A (B1)', 'B（B2）': 'B (B2)', 'X（B3）': 'X (B3)', 'Y（B4）': 'Y (B4)', 'LB（L1）': 'LB (L1)', 'RB（R1）': 'RB (R1)',
+    'LT（L2）': 'LT (L2)', 'RT（R2）': 'RT (R2)', 'Back / Select（S1）': 'Back / Select (S1)', 'Start（S2）': 'Start (S2)',
+    '左摇杆按下 LS（L3）': 'Left stick click LS (L3)', '右摇杆按下 RS（R3）': 'Right stick click RS (R3)',
+    'Guide / Home（A1）': 'Guide / Home (A1)', '截图 Capture（A2）': 'Capture (A2)',
+    '对应键盘按键': 'Keyboard key', '点一下，再按键盘上的键': 'Click, then press a key',
+    '设置引脚后，这个引脚原来在网页配置 Pin Mapping 里的功能会被取代。之后"按住它插线进网页配置"就不能用了，请用下面的"重启进入网页配置"按钮。':
+      'Once a pin is set here, it replaces that pin\'s function in the web configurator\'s Pin Mapping. "Hold it while plugging in to open web config" will no longer work; use the "Reboot to web config" button below instead.',
+    '高级设置': 'Advanced', '误差率': 'Error rate',
+    '摇杆推到边上输出不满，或者斜推和正推不一样时微调。一般保持 100%。': 'Fine-tune if the output doesn\'t reach full at the edge, or diagonals differ from straight pushes. Usually leave at 100%.',
+    '开启平滑': 'Smoothing', '平滑强度': 'Smoothing strength', '让输出更稳，但会增加一点点延迟。': 'Steadier output, at the cost of a tiny bit of latency.',
+    '保存到手柄': 'Save to controller',
+    '有未保存的修改（已经生效，但拔线后会丢失；会一起保存所有配置）': 'Unsaved changes (already active, but lost when unplugged; saving stores all profiles)',
+    '其他': 'Other', '重启进入网页配置': 'Reboot to web config', '进入固件升级模式': 'Enter firmware update mode',
+    // messages from the script
+    '这个浏览器不支持 WebHID。请用电脑上的 Chrome 或 Edge 打开这个页面。': 'This browser does not support WebHID. Please open this page in Chrome or Edge on a computer.',
+    '连接失败：': 'Connection failed: ',
+    '手柄上的固件比这个网页旧，部分功能（比如组合键）用不了。请先更新固件（点"进入固件升级模式"）。':
+      'The controller\'s firmware is older than this page, so some features (such as key combos) won\'t work. Please update the firmware first (click "Enter firmware update mode").',
+    '已连接，但手柄上没有开启模拟摇杆插件（Add-ons → Analog）。请先在网页配置里开启。':
+      'Connected, but the Analog add-on is not enabled on the controller (Add-ons → Analog). Please enable it in the web configurator first.',
+    '已连接：': 'Connected: ', '手柄': 'controller', '已连接': 'Connected', '已断开': 'Disconnected',
+    '手柄重启好了，但没有自动连上（换成 XInput 等模式后，浏览器会把它当成新设备，需要你点一下允许）。请点"重新连接"，在列表里选手柄。':
+      'The controller restarted but didn\'t reconnect (after switching to XInput and similar modes the browser sees a new device and needs your permission). Click "Reconnect" and pick the controller in the list.',
+    '手柄断开了。插好以后请点"重新连接"。': 'The controller was disconnected. Plug it back in and click "Reconnect".',
+    '已重新连接。': 'Reconnected.',
+    '这个数值手柄不接受，已恢复原来的值。': 'The controller rejected this value; the previous value was restored.',
+    '已保存。手柄正在重启并切换输入模式，会自动重新连接……': 'Saved. The controller is restarting to switch input mode and will reconnect automatically…',
+    '已保存。手柄现在使用配置 {0}。': 'Saved. The controller is now using profile {0}.', '已保存到手柄。': 'Saved to the controller.',
+    '保存失败：': 'Save failed: ', '有未保存的修改，重启后会丢失。继续吗？': 'You have unsaved changes that will be lost on restart. Continue?',
+    '手柄正在重启进入网页配置，请打开 http://192.168.7.1': 'The controller is restarting into web config. Open http://192.168.7.1',
+    '手柄已进入固件升级模式：电脑上会出现 RPI-RP2 盘，把 .uf2 拖进去即可。': 'Firmware update mode: an RPI-RP2 drive will appear on the computer. Drag the .uf2 file onto it.',
+    '通用 HID': 'Generic HID', '其他模式（{0}）': 'Other mode ({0})',
+    '现在运行的是「{0}」模式，保存后手柄会重启并切换到「{1}」。': 'Currently running in "{0}" mode. After saving, the controller will restart and switch to "{1}".',
+    '键盘按键': 'Keyboard keys', '这个模式不能从这里切换。': 'This mode can\'t be selected here.', '切换失败：': 'Switch failed: ', '切换失败。': 'Switch failed.',
+    '（保存全部 3 套配置，手柄使用配置 {0}）': '(saves all 3 profiles; the controller will use profile {0})',
+    '这个摇杆还没有设置引脚（在原来的网页配置 Add-ons → Analog 里设置）。': 'This stick has no pins set yet (set them in the web configurator under Add-ons → Analog).',
+    '引脚：X = GPIO {0}，Y = GPIO {1}': 'Pins: X = GPIO {0}, Y = GPIO {1}',
+    '正在编辑配置 {0}（摇杆已经按这套设置工作，方便试手感）。其他配置没保存的修改也都还在，点"保存到手柄"会一起保存。':
+      'Editing profile {0} (the stick already uses these settings so you can try them). Unsaved changes to other profiles are kept; "Save to controller" saves them all.',
+    '正在编辑配置 {0}（摇杆已经按这套设置工作，方便试手感）。其他配置没保存的修改也都还在，点"保存到手柄"会一起保存，并重启切换输入模式。':
+      'Editing profile {0} (the stick already uses these settings so you can try them). Unsaved changes to other profiles are kept; "Save to controller" saves them all and restarts to switch input mode.',
+    '未设置': 'Not set', '（空）': '(none)', '现在按一下摇杆…（Esc 取消）': 'Press the stick now… (Esc to cancel)',
+    '识别到 GPIO {0}，已设置。': 'Found GPIO {0} and set it.', '已取消。': 'Cancelled.', '按一个键或组合键…': 'Press a key or combo…',
+    '这个键暂时不支持，换一个试试。': 'This key isn\'t supported yet; try another one.',
+    '正在按：': 'Pressing: ', '正在按：（这个方向没有设键）': 'Pressing: (no key set for this direction)',
+    '已记住中心位置。记得点"保存到手柄"。': 'Center saved. Remember to click "Save to controller".',
+    '校准失败：这个摇杆没有设置引脚，或者模拟摇杆插件没开。': 'Calibration failed: this stick has no pins set, or the Analog add-on is off.',
+    '把摇杆推到底，沿着边缘慢慢转 2～3 圈，然后点"完成"。': 'Push the stick all the way out, slowly circle the edge 2–3 times, then click "Done".',
+    '无法开始校准：这个摇杆没有设置引脚，或者模拟摇杆插件没开。': 'Can\'t start calibration: this stick has no pins set, or the Analog add-on is off.',
+    '范围校准完成。记得点"保存到手柄"。': 'Range calibration done. Remember to click "Save to controller".',
+    '没有记录到足够的范围，请重新开始，转的时候要推到底。': 'Not enough range recorded. Start again and push all the way out while circling.',
+    '范围校准没有完成：摇杆转动的范围太小。': 'Range calibration not completed: the stick didn\'t move far enough.',
+    '已取消，校准没有改变。': 'Cancelled; calibration unchanged.',
+    '恢复默认校准？会使用完整的数值范围，并把当前位置当作中心（请先松开摇杆）。': 'Reset calibration? It will use the full value range and take the current position as center (let go of the stick first).',
+    '已恢复默认校准。记得点"保存到手柄"。': 'Calibration reset. Remember to click "Save to controller".',
+    '这个摇杆没有设置引脚': 'No pins set for this stick',
+  };
+  let lang = 'zh';
+  try { lang = localStorage.getItem('lang') || ''; } catch (e) { lang = ''; }
+  if (lang !== 'zh' && lang !== 'en') lang = /^zh/i.test(navigator.language || '') ? 'zh' : 'en';
+  const T = (zh) => (lang === 'en' && EN[zh] !== undefined) ? EN[zh] : zh;
+  const F = (zh, ...a) => T(zh).replace(/\{(\d)\}/g, (m, i) => a[+i]);
+
+  // Translate the page's fixed text (text nodes and title attributes); originals are kept so it can switch back
+  function translateStatic() {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => n.parentNode.closest('script, style, #langSel') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const raw = n.nodeValue, key = n._zh || raw.trim();
+      if (!key || EN[key] === undefined) continue;
+      n._zh = key;
+      const lead = raw.match(/^\s*/)[0], tail = raw.match(/\s*$/)[0];
+      n.nodeValue = lead + T(key) + tail;
+    }
+    document.querySelectorAll('[title]').forEach((el) => {
+      el._zhTitle = el._zhTitle || el.title;
+      el.title = T(el._zhTitle);
+    });
+    document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+    document.title = lang === 'en' ? 'Stick Live Tuning · GP2040-CE' : '摇杆实时调参 · Live Tuning';
+  }
+
   let device = null, seq = 0, inflight = null, queue = [], stick = 0, stickCount = 2;
   let params = [[], []], live = [null, null], dirty = false;
 
@@ -309,7 +432,7 @@
   }
 
   if (!('hid' in navigator)) {
-    notice('这个浏览器不支持 WebHID。请用电脑上的 Chrome 或 Edge 打开这个页面。', true);
+    notice(T('这个浏览器不支持 WebHID。请用电脑上的 Chrome 或 Edge 打开这个页面。'), true);
     $('connectBtn').disabled = true;
   }
 
@@ -368,6 +491,34 @@
     else params[s][16] = 0;
   }
 
+  // ---- status line and language switch ----
+  let everConnected = false, reconnectMsg = '';
+  function renderStatus() {
+    if (device) {
+      $('statusText').textContent = T('已连接：') + (device.productName || T('手柄'));
+      $('connectBtn').textContent = T('已连接'); $('connectBtn').disabled = true;
+    } else {
+      $('statusText').textContent = T(everConnected ? '已断开' : '未连接');
+      $('connectBtn').textContent = T(everConnected ? '重新连接' : '连接手柄');
+      $('connectBtn').disabled = !('hid' in navigator);
+    }
+  }
+  function applyLang() {
+    $('langSel').value = lang;
+    translateStatic();
+    renderStatus();
+    if (reconnectMsg) $('reconnectText').textContent = T(reconnectMsg);
+    const sw = $('swPin').value; buildPinList(); $('swPin').value = sw;
+    if (device) fillControls();
+    if (!('hid' in navigator)) notice(T('这个浏览器不支持 WebHID。请用电脑上的 Chrome 或 Edge 打开这个页面。'), true);
+    else if (!$('notice').classList.contains('bad')) notice('');
+  }
+  $('langSel').addEventListener('change', () => {
+    lang = $('langSel').value;
+    try { localStorage.setItem('lang', lang); } catch (e) { /* storage may be blocked */ }
+    applyLang();
+  });
+
   // ---- connect ----
   $('reconnectBtn').onclick = () => $('connectBtn').onclick();
   $('connectBtn').onclick = async () => {
@@ -375,7 +526,7 @@
       const list = await navigator.hid.requestDevice({ filters: [{ usagePage: USAGE_PAGE }] });
       if (!list.length) return;
       await open(list[0]);
-    } catch (e) { notice('连接失败：' + e.message, true); }
+    } catch (e) { notice(T('连接失败：') + e.message, true); }
   };
 
   async function open(dev) {
@@ -387,8 +538,8 @@
     protocol = hello[3];
     inputMode = protocol >= 2 ? hello[16] : -1;
     if (protocol >= 4) pins = [hello[17], hello[18], hello[19], hello[20]];
-    if (protocol < 8) notice('手柄上的固件比这个网页旧，部分功能（比如组合键）用不了。请先更新固件（点"进入固件升级模式"）。', true);
-    if (!hello[5]) notice('已连接，但手柄上没有开启模拟摇杆插件（Add-ons → Analog）。请先在网页配置里开启。', true);
+    if (protocol < 8) notice(T('手柄上的固件比这个网页旧，部分功能（比如组合键）用不了。请先更新固件（点"进入固件升级模式"）。'), true);
+    if (!hello[5]) notice(T('已连接，但手柄上没有开启模拟摇杆插件（Add-ons → Analog）。请先在网页配置里开启。'), true);
     else notice('');
     for (let s = 0; s < stickCount; s++) await loadParams(s);
     if (protocol >= 4) {
@@ -398,9 +549,7 @@
     }
     await readInputMode();
     $('dot').classList.add('on');
-    $('statusText').textContent = '已连接：' + (device.productName || '手柄');
-    $('connectBtn').textContent = '已连接';
-    $('connectBtn').disabled = true;
+    renderStatus();
     $('app').classList.remove('disabled-area');
     clearTimeout(reconnectTimer);
     $('reconnectBox').classList.remove('show');
@@ -412,16 +561,16 @@
     if (e.device !== device) return;
     device = null; inflight = null; queue = [];
     $('dot').classList.remove('on');
-    $('statusText').textContent = '已断开';
-    $('connectBtn').textContent = '重新连接';
-    $('connectBtn').disabled = false;
+    everConnected = true;
+    renderStatus();
     $('app').classList.add('disabled-area');
     clearTimeout(reconnectTimer);
     reconnectTimer = setTimeout(() => {
       if (device) return;
-      $('reconnectText').textContent = expectReconnect
+      reconnectMsg = expectReconnect
         ? '手柄重启好了，但没有自动连上（换成 XInput 等模式后，浏览器会把它当成新设备，需要你点一下允许）。请点"重新连接"，在列表里选手柄。'
         : '手柄断开了。插好以后请点"重新连接"。';
+      $('reconnectText').textContent = T(reconnectMsg);
       $('reconnectBox').classList.add('show');
       notice('');
     }, expectReconnect ? 8000 : 1500);
@@ -433,7 +582,7 @@
     const d = e.device;
     if (!d.collections.some((c) => c.usagePage === USAGE_PAGE)) return;
     setTimeout(() => open(d).then(() => {
-      if (expectReconnect) { expectReconnect = false; notice('已重新连接。'); setTimeout(() => notice(''), 2000); }
+      if (expectReconnect) { expectReconnect = false; notice(T('已重新连接。')); setTimeout(() => notice(''), 2000); }
     }).catch(() => {}), 600);
   });
 
@@ -478,7 +627,7 @@
     request(CMD.SET_PARAM, [s, id, ...le32(v)])
       .then((d) => {
         readParams(d);
-        if (d[2] !== 0) notice('这个数值手柄不接受，已恢复原来的值。', true);
+        if (d[2] !== 0) notice(T('这个数值手柄不接受，已恢复原来的值。'), true);
         markDirty();
       })
       .catch(() => {})
@@ -512,21 +661,21 @@
     try {
       const d = await request(CMD.SAVE);
       dirty = false; $('unsaved').classList.remove('show');
-      if (d[5]) { expectReconnect = true; notice('已保存。手柄正在重启并切换输入模式，会自动重新连接……'); return; }
-      notice(profile >= 0 ? '已保存。手柄现在使用配置 ' + (profile + 1) + '。' : '已保存到手柄。');
+      if (d[5]) { expectReconnect = true; notice(T('已保存。手柄正在重启并切换输入模式，会自动重新连接……')); return; }
+      notice(profile >= 0 ? F('已保存。手柄现在使用配置 {0}。', profile + 1) : T('已保存到手柄。'));
       setTimeout(() => notice(''), 2000);
-    } catch (e) { notice('保存失败：' + e.message, true); }
+    } catch (e) { notice(T('保存失败：') + e.message, true); }
   };
 
   $('webcfgBtn').onclick = () => {
-    if (dirty && !confirm('有未保存的修改，重启后会丢失。继续吗？')) return;
+    if (dirty && !confirm(T('有未保存的修改，重启后会丢失。继续吗？'))) return;
     request(CMD.REBOOT, [1]).catch(() => {});
-    notice('手柄正在重启进入网页配置，请打开 http://192.168.7.1');
+    notice(T('手柄正在重启进入网页配置，请打开 http://192.168.7.1'));
   };
   $('bootselBtn').onclick = () => {
-    if (dirty && !confirm('有未保存的修改，重启后会丢失。继续吗？')) return;
+    if (dirty && !confirm(T('有未保存的修改，重启后会丢失。继续吗？'))) return;
     request(CMD.REBOOT, [2]).catch(() => {});
-    notice('手柄已进入固件升级模式：电脑上会出现 RPI-RP2 盘，把 .uf2 拖进去即可。');
+    notice(T('手柄已进入固件升级模式：电脑上会出现 RPI-RP2 盘，把 .uf2 拖进去即可。'));
   };
 
   document.querySelectorAll('#tabs button').forEach((b) => b.onclick = () => { stick = +b.dataset.stick; fillControls(); });
@@ -545,17 +694,17 @@
     const m = configMode >= 0 ? configMode : inputMode;
     if (m >= 0) {
       if (![...sel.options].some((o) => +o.value === m)) {
-        const o = document.createElement('option'); o.value = m; o.textContent = '其他模式（' + m + '）'; sel.appendChild(o);
+        const o = document.createElement('option'); o.value = m; o.textContent = F('其他模式（{0}）', m); sel.appendChild(o);
       }
       sel.value = String(m);
     }
     $('modePending').textContent = (configMode >= 0 && inputMode >= 0 && configMode !== inputMode)
-      ? '现在运行的是「' + (MODE_NAMES[inputMode] || inputMode) + '」模式，保存后手柄会重启并切换到「' + (MODE_NAMES[configMode] || configMode) + '」。' : '';
+      ? F('现在运行的是「{0}」模式，保存后手柄会重启并切换到「{1}」。', T(MODE_NAMES[inputMode] || String(inputMode)), T(MODE_NAMES[configMode] || String(configMode))) : '';
     // Show only what applies to this input mode
     const kbd = isKbd(), p = params[stick] || [];
     document.querySelectorAll('#p1 .padOnly').forEach((o) => { o.hidden = kbd; o.disabled = kbd; });
-    $('optDigital').textContent = kbd ? '键盘按键' : '十字键';
-    $('dpadTitle').textContent = kbd ? '键盘按键' : '十字键';
+    $('optDigital').textContent = T(kbd ? '键盘按键' : '十字键');
+    $('dpadTitle').textContent = T(kbd ? '键盘按键' : '十字键');
     $('keyArea').style.display = kbd ? '' : 'none';
     $('swBtnRow').style.display = kbd ? 'none' : '';
     $('swKeyRow').style.display = kbd ? '' : 'none';
@@ -565,7 +714,7 @@
     const m = +$('inputMode').value;
     try {
       const d = await request(CMD.INPUT_MODE, [1, m]);
-      if (d[2] !== 0) { notice('这个模式不能从这里切换。', true); renderInputMode(); return; }
+      if (d[2] !== 0) { notice(T('这个模式不能从这里切换。'), true); renderInputMode(); return; }
       inputMode = d[3]; configMode = d[4];
       // Keyboard mode: the stick can only send keys
       if (m === 3) for (let s = 0; s < stickCount; s++) {
@@ -573,29 +722,29 @@
       }
       markDirty();
       fillControls();
-    } catch (e) { notice('切换失败：' + e.message, true); }
+    } catch (e) { notice(T('切换失败：') + e.message, true); }
   });
 
   function renderProfile() {
     document.querySelectorAll('#profiles button').forEach((b) => b.classList.toggle('active', +b.dataset.p === profile));
-    $('saveTo').textContent = profile >= 0 ? '（保存全部 3 套配置，手柄使用配置 ' + (profile + 1) + '）' : '';
+    $('saveTo').textContent = profile >= 0 ? F('（保存全部 3 套配置，手柄使用配置 {0}）', profile + 1) : '';
     const x = pins[stick * 2], y = pins[stick * 2 + 1];
-    $('pinsHint').textContent = (x === 255 && y === 255) ? '这个摇杆还没有设置引脚（在原来的网页配置 Add-ons → Analog 里设置）。'
-      : '引脚：X = GPIO ' + (x === 255 ? '—' : x) + '，Y = GPIO ' + (y === 255 ? '—' : y);
+    $('pinsHint').textContent = (x === 255 && y === 255) ? T('这个摇杆还没有设置引脚（在原来的网页配置 Add-ons → Analog 里设置）。')
+      : F('引脚：X = GPIO {0}，Y = GPIO {1}', x === 255 ? '—' : x, y === 255 ? '—' : y);
   }
   document.querySelectorAll('#profiles button').forEach((b) => b.addEventListener('click', async () => {
     const p = +b.dataset.p;
     if (p === profile) return;
     const d = await request(CMD.PROFILE, [1, p]);
-    if (d[2] !== 0) { notice('切换失败。', true); return; }
+    if (d[2] !== 0) { notice(T('切换失败。'), true); return; }
     profile = d[3];
     for (let s = 0; s < stickCount; s++) await loadParams(s);
     await readInputMode();
     // The switch is kept (and a different input mode applied) when saving
     markDirty();
     fillControls();
-    notice('正在编辑配置 ' + (profile + 1) + '（摇杆已经按这套设置工作，方便试手感）。其他配置没保存的修改也都还在，点"保存到手柄"会一起保存'
-      + (d[6] ? '，并重启切换输入模式。' : '。'));
+    notice(F(d[6] ? '正在编辑配置 {0}（摇杆已经按这套设置工作，方便试手感）。其他配置没保存的修改也都还在，点"保存到手柄"会一起保存，并重启切换输入模式。'
+      : '正在编辑配置 {0}（摇杆已经按这套设置工作，方便试手感）。其他配置没保存的修改也都还在，点"保存到手柄"会一起保存。', profile + 1));
     setTimeout(() => notice(''), 4000);
   }));
 
@@ -622,11 +771,12 @@
   });
 
   // ---- stick click (SW) ----
-  (() => {
+  function buildPinList() {
     const sel = $('swPin');
-    sel.innerHTML = '<option value="255">未设置</option>' +
+    sel.innerHTML = '<option value="255">' + T('未设置') + '</option>' +
       Array.from({ length: 30 }, (_, i) => `<option value="${i}">GPIO ${i}</option>`).join('');
-  })();
+  }
+  buildPinList();
   function getSw() {
     const v = ((params[stick] || [])[15] || 0) >>> 0;
     return { pin: v & 0xFF, button: (v >>> 8) & 0xFF, key: (v >>> 16) & 0xFF, mods: (v >>> 24) & 0x0F };
@@ -645,7 +795,7 @@
     cell.classList.toggle('wait', swWaiting);
     if (swWaiting) { k.textContent = waitText(); k.className = 'k auto'; clr.classList.remove('has'); }
     else if (sw.key || sw.mods) { k.textContent = comboName(sw); k.className = 'k'; clr.classList.add('has'); }
-    else { k.textContent = '（空）'; k.className = 'k auto'; clr.classList.remove('has'); }
+    else { k.textContent = T('（空）'); k.className = 'k auto'; clr.classList.remove('has'); }
     $('swGroup').style.opacity = sw.pin === 255 ? .75 : 1;
   }
   $('swPin').addEventListener('change', () => { const sw = getSw(); sw.pin = +$('swPin').value; setSw(sw); });
@@ -656,7 +806,7 @@
   });
   $('swDetect').addEventListener('click', () => {
     detectBase = gpioState;
-    $('swDetectHint').textContent = '现在按一下摇杆…（Esc 取消）';
+    $('swDetectHint').textContent = T('现在按一下摇杆…（Esc 取消）');
   });
   function checkDetect() {
     if (detectBase === null) return;
@@ -664,7 +814,7 @@
     if (!fell) return;
     const pin = 31 - Math.clz32(fell & -fell);
     detectBase = null;
-    $('swDetectHint').textContent = '识别到 GPIO ' + pin + '，已设置。';
+    $('swDetectHint').textContent = F('识别到 GPIO {0}，已设置。', pin);
     const sw = getSw(); sw.pin = pin; setSw(sw);
   }
 
@@ -682,13 +832,14 @@
   for (let i = 1; i <= 12; i++) HID['F' + i] = 0x39 + i;
   for (let i = 1; i <= 9; i++) HID['Numpad' + i] = 0x58 + i;
   HID.Numpad0 = 0x62;
-  const NAMES = {};
+  const NAMES = { zh: {}, en: {} };
   for (const [code, id] of Object.entries(HID)) {
-    NAMES[id] = code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Arrow(.*)/, (m, d) => ({Up:'↑',Down:'↓',Left:'←',Right:'→'})[d])
-      .replace('Numpad', '小键盘').replace('Left', '左').replace('Right', '右').replace('Control', 'Ctrl').replace('Meta', 'Win')
-      .replace('Space', '空格').replace('Enter', '回车');
+    const base = code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Arrow(.*)/, (m, d) => ({Up:'↑',Down:'↓',Left:'←',Right:'→'})[d])
+      .replace('Control', 'Ctrl').replace('Meta', 'Win');
+    NAMES.zh[id] = base.replace('Numpad', '小键盘').replace('Left', '左').replace('Right', '右').replace('Space', '空格').replace('Enter', '回车');
+    NAMES.en[id] = base.replace('Numpad', 'Num ').replace(/(.+)Left$/, 'L-$1').replace(/(.+)Right$/, 'R-$1');
   }
-  const keyName = (id) => NAMES[id] || ('0x' + id.toString(16));
+  const keyName = (id) => NAMES[lang][id] || ('0x' + id.toString(16));
 
   // A binding is a key plus modifiers (bit 0 Ctrl, 1 Shift, 2 Alt, 3 Win)
   const MOD_NAMES = ['Ctrl', 'Shift', 'Alt', 'Win'];
@@ -730,7 +881,7 @@
   const modsOf = (e) => (e.ctrlKey ? 1 : 0) | (e.shiftKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
   function waitText() {
     const held = MOD_NAMES.filter((_, i) => heldMods & (1 << i));
-    return held.length ? held.join('+') + '+…' : '按一个键或组合键…';
+    return held.length ? held.join('+') + '+…' : T('按一个键或组合键…');
   }
 
   function renderBind() {
@@ -745,10 +896,10 @@
       clr.classList.toggle('has', custom);
       if (diag && !bound(b)) {
         const e = effective(bs, dir);
-        el.textContent = e.length ? e.map(comboName).join(' + ') : '（空）';
+        el.textContent = e.length ? e.map(comboName).join(' + ') : T('（空）');
         el.className = 'k auto';
       } else {
-        el.textContent = bound(b) ? comboName(b) : '（空）';
+        el.textContent = bound(b) ? comboName(b) : T('（空）');
         el.className = bound(b) ? 'k' : 'k auto';
       }
     });
@@ -778,7 +929,7 @@
   }
 
   window.addEventListener('keydown', (e) => {
-    if (detectBase !== null && e.code === 'Escape') { detectBase = null; $('swDetectHint').textContent = '已取消。'; return; }
+    if (detectBase !== null && e.code === 'Escape') { detectBase = null; $('swDetectHint').textContent = T('已取消。'); return; }
     if (!swWaiting && waiting < 0) return;
     e.preventDefault();
     if (e.code === 'Escape') { swWaiting = false; waiting = -1; heldMods = 0; modOnly = null; renderSw(); renderBind(); return; }
@@ -790,7 +941,7 @@
       return;
     }
     const id = HID[e.code];
-    if (!id) { notice('这个键暂时不支持，换一个试试。', true); setTimeout(() => notice(''), 2000); return; }
+    if (!id) { notice(T('这个键暂时不支持，换一个试试。'), true); setTimeout(() => notice(''), 2000); return; }
     finishCapture({ key: id, mods: modsOf(e) });
   });
   window.addEventListener('keyup', (e) => {
@@ -811,7 +962,7 @@
     const pr = $('pressing');
     if (sec < 0 || (params[stick] || [])[1] !== 0) { pr.innerHTML = ''; return; }
     const keys = effective(getBinds(), sec);
-    pr.innerHTML = keys.length ? '正在按：<b>' + keys.map(comboName).join(' + ') + '</b>' : '正在按：（这个方向没有设键）';
+    pr.innerHTML = keys.length ? T('正在按：') + '<b>' + keys.map(comboName).join(' + ') + '</b>' : T('正在按：（这个方向没有设键）');
   }
 
   // ---- calibration ----
@@ -828,29 +979,29 @@
     return d[2] === 0;
   }
   $('calCenter').onclick = async () => {
-    if (await calibrate(1)) { markDirty(); calMsg('已记住中心位置。记得点"保存到手柄"。'); }
-    else calMsg('校准失败：这个摇杆没有设置引脚，或者模拟摇杆插件没开。', true);
+    if (await calibrate(1)) { markDirty(); calMsg(T('已记住中心位置。记得点"保存到手柄"。')); }
+    else calMsg(T('校准失败：这个摇杆没有设置引脚，或者模拟摇杆插件没开。'), true);
   };
   $('calRange').onclick = async () => {
     if (await calibrate(2)) {
       calUi(true);
-      $('calHint').textContent = '把摇杆推到底，沿着边缘慢慢转 2～3 圈，然后点"完成"。';
-    } else calMsg('无法开始校准：这个摇杆没有设置引脚，或者模拟摇杆插件没开。', true);
+      $('calHint').textContent = T('把摇杆推到底，沿着边缘慢慢转 2～3 圈，然后点"完成"。');
+    } else calMsg(T('无法开始校准：这个摇杆没有设置引脚，或者模拟摇杆插件没开。'), true);
   };
   $('calDone').onclick = async () => {
     const ok = await calibrate(3);
     calUi(false);
-    $('calHint').textContent = ok ? '范围校准完成。记得点"保存到手柄"。' : '没有记录到足够的范围，请重新开始，转的时候要推到底。';
-    if (ok) markDirty(); else notice('范围校准没有完成：摇杆转动的范围太小。', true);
+    $('calHint').textContent = T(ok ? '范围校准完成。记得点"保存到手柄"。' : '没有记录到足够的范围，请重新开始，转的时候要推到底。');
+    if (ok) markDirty(); else notice(T('范围校准没有完成：摇杆转动的范围太小。'), true);
   };
   $('calCancel').onclick = async () => {
     await calibrate(4).catch(() => {});
     calUi(false);
-    $('calHint').textContent = '已取消，校准没有改变。';
+    $('calHint').textContent = T('已取消，校准没有改变。');
   };
   $('calReset').onclick = async () => {
-    if (!confirm('恢复默认校准？会使用完整的数值范围，并把当前位置当作中心（请先松开摇杆）。')) return;
-    if (await calibrate(5)) { markDirty(); calMsg('已恢复默认校准。记得点"保存到手柄"。'); }
+    if (!confirm(T('恢复默认校准？会使用完整的数值范围，并把当前位置当作中心（请先松开摇杆）。'))) return;
+    if (await calibrate(5)) { markDirty(); calMsg(T('已恢复默认校准。记得点"保存到手柄"。')); }
   };
 
   // ---- live view ----
@@ -908,17 +1059,18 @@
       dot((l.ox - .5) * 2 * R + c, (l.oy - .5) * 2 * R + c, 13, css('--accent'));
     } else if (l && !l.present) {
       ctx.fillStyle = css('--muted'); ctx.font = '28px sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText('这个摇杆没有设置引脚', c, c);
+      ctx.fillText(T('这个摇杆没有设置引脚'), c, c);
     }
     drawBindLive(l);
     const swOn = !!(l && l.sw);
     $('swLive').classList.toggle('on', swOn);
-    $('swLive').textContent = swOn ? '按下' : '未按下';
+    $('swLive').textContent = T(swOn ? '按下' : '未按下');
     checkDetect();
     function ring(r) { if (r <= 0) return; ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2); ctx.stroke(); }
     function dot(x, y, r, color) { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }
   }
   draw();
+  applyLang();
 
   window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 })();
