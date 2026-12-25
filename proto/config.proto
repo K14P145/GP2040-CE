@@ -527,7 +527,7 @@ message AnalogOptions
     optional uint32 sw_key2 = 53;
 
     // Stored setting profiles (live tuning); the fields above are the active one
-    repeated AnalogProfile profiles = 54 [(nanopb).max_count = 3];
+    repeated AnalogProfile profiles = 54 [(nanopb).max_count = 8];
     optional uint32 active_profile = 55;
 
     // Keyboard mode: modifiers per direction (4 bits each: Ctrl, Shift, Alt, Win)

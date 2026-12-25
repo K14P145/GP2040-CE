@@ -35,7 +35,7 @@
 //   0x07 CALIBRATE   [2] stick, [3] 1 = center now, 2 = start range, 3 = finish range,
 //                    4 = cancel range, 5 = reset to full range (and center now)
 //                    -> [3] stick (status 2 if the range was too small)
-//   0x08 PROFILE     [2] 0 = info, 1 = switch to profile [3] (0..2). The profile
+//   0x08 PROFILE     [2] 0 = info, 1 = switch to profile [3] (0..7). The profile
 //                    left keeps its unsaved changes in RAM; the new one's stick
 //                    settings apply at once. SAVE writes all profiles, the choice
 //                    and the input mode to flash.
@@ -72,7 +72,7 @@
 //      bit 0 Ctrl, 1 Shift, 2 Alt, 3 Win), so a direction can be e.g. Ctrl+W
 
 #define LIVECONFIG_PROTOCOL_VERSION 8
-#define LIVECONFIG_PROFILE_COUNT    3
+#define LIVECONFIG_PROFILE_COUNT    8   // = max_count of AnalogOptions.profiles in config.proto
 #define LIVECONFIG_PARAM_COUNT      16
 #define LIVECONFIG_PARAMS_PER_PAGE  15
 

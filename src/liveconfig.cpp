@@ -7,6 +7,7 @@
 #include <string.h>
 #include <algorithm>
 
+#include "BoardConfig.h"
 #include "config.pb.h"
 #include "enums.pb.h"
 #include "eventmanager.h"
@@ -486,7 +487,8 @@ bool LiveConfig::needsRestart() {
 	return Storage::getInstance().getGamepadOptions().inputMode != DriverManager::getInstance().getInputMode();
 }
 
-// Profiles never stored start as copies of the active settings
+// Profiles never stored start as copies of the active settings. A board can
+// give every profile but the first another input mode and stick 1 mode.
 void LiveConfig::ensureProfiles() {
 	AnalogOptions& o = Storage::getInstance().getAddonOptions().analogOptions;
 	if (o.active_profile >= LIVECONFIG_PROFILE_COUNT) {
@@ -494,12 +496,19 @@ void LiveConfig::ensureProfiles() {
 		o.has_active_profile = true;
 	}
 	while (o.profiles_count < LIVECONFIG_PROFILE_COUNT) {
-		AnalogProfile& p = o.profiles[o.profiles_count++];
+		const uint32_t index = o.profiles_count++;
+		AnalogProfile& p = o.profiles[index];
 		p = AnalogProfile_init_zero;
 		toStick(o, true, p.stick1);  p.has_stick1 = true;
 		toStick(o, false, p.stick2); p.has_stick2 = true;
 		p.input_mode = Storage::getInstance().getGamepadOptions().inputMode;
 		p.has_input_mode = true;
+#ifdef ANALOG_EXTRA_PROFILES_INPUT_MODE
+		if (index != 0) p.input_mode = ANALOG_EXTRA_PROFILES_INPUT_MODE;
+#endif
+#ifdef ANALOG_EXTRA_PROFILES_STICK1_MODE
+		if (index != 0) p.stick1.mode = ANALOG_EXTRA_PROFILES_STICK1_MODE;
+#endif
 	}
 }
 

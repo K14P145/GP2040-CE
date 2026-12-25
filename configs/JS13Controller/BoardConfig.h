@@ -33,7 +33,7 @@
 #define GPIO_PIN_15 GpioAction::ASSIGNED_TO_ADDON   // Stick click (SW), handled by the analog add-on
 
 // ---- JS13 Pro stick defaults (used on a fresh / erased board) ----
-#define DEFAULT_INPUT_MODE INPUT_MODE_XINPUT
+#define DEFAULT_INPUT_MODE INPUT_MODE_KEYBOARD   // profile 1
 #define ANALOG_INPUT_ENABLED 1
 #define ANALOG_ADC_1_VRX 27
 #define ANALOG_ADC_1_VRY 28
@@ -41,14 +41,17 @@
 #define ANALOG_ADC_1_INVERT INVERT_XY
 #define AUTO_CALIBRATE_ENABLED 1                  // until the stick is calibrated on the tuning page
 #define FORCED_CIRCULARITY_ENABLED 1
-#define DEFAULT_INNER_DEADZONE 8
-#define DEFAULT_OUTER_DEADZONE 90
+#define DEFAULT_INNER_DEADZONE 20
+#define DEFAULT_OUTER_DEADZONE 86
 #define ANALOG_ROTATION 0
 #define ANALOG_DPAD_DIRECTIONS 8
-#define ANALOG_DPAD_PRESS_THRESHOLD 19
-#define ANALOG_DPAD_RELEASE_THRESHOLD 10
-#define ANALOG_STICK_KEYS_A 0x00160007            // right D, down S (diagonals = combos)
-#define ANALOG_STICK_KEYS_B 0x001A0004            // left A, up W
+#define ANALOG_DPAD_PRESS_THRESHOLD 30
+#define ANALOG_DPAD_RELEASE_THRESHOLD 25
+#define ANALOG_STICK_KEYS_A 0x0051004F            // right arrow, down arrow (diagonals = combos)
+#define ANALOG_STICK_KEYS_B 0x00520050            // left arrow, up arrow
+// Profiles 2 to 8 share the settings above, but run as an Xbox controller's left stick
+#define ANALOG_EXTRA_PROFILES_INPUT_MODE INPUT_MODE_XINPUT
+#define ANALOG_EXTRA_PROFILES_STICK1_MODE DPAD_MODE_LEFT_ANALOG
 #define ANALOG_SW_PIN 15
 #define ANALOG_SW_BUTTON 10                       // L3 (left stick click)
 #define ANALOG_SW_KEY HID_KEY_P
